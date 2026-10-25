@@ -1,0 +1,74 @@
+import { createContext, useContext, useState } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { useApp } from '../lib/store';
+import { first, fmt, hm } from '../lib/util';
+import { groupName, nameOf, openAsks, pendingReviews, reqsOn, isWork, offState } from '../lib/derive';
+import { Shell } from '../ui/Shell';
+import { ReviewFlow, type ReviewQueue } from './ReviewFlow';
+import { LevelTest } from './LevelTest';
+import { PlayerList, PlayerPage } from './Players';
+import { GroupList, GroupPage } from './Groups';
+import { CoachCalendar } from './Calendar';
+import { AsksPage } from './Asks';
+import { CoachSettings } from './Settings';
+
+type CoachUI = { review: (q: ReviewQueue, onFinished?: () => void) => void; test: (pid: string, fromAdd?: boolean) => void };
+const UICtx = createContext<CoachUI>({ review: () => {}, test: () => {} });
+export const useCoachUI = () => useContext(UICtx);
+
+const DISMISS_KEY = 'bandeja-dismissed-reviews';
+const readDismissed = (): string[] => { try { return JSON.parse(localStorage.getItem(DISMISS_KEY) || '[]'); } catch { return []; } };
+
+// "Session finished, players waiting for a review" — the after-training alert.
+export function PendingBanner() {
+  const { d, nowKey, today } = useApp();
+  const ui = useCoachUI();
+  const [dismissed, setDismissed] = useState(readDismissed);
+  const dismiss = (id: string) => { const n = [...dismissed, id].slice(-200); setDismissed(n); try { localStorage.setItem(DISMISS_KEY, JSON.stringify(n)); } catch { /* ignore */ } };
+  const list = pendingReviews(d, nowKey, today).filter((x) => !dismissed.includes(x.slot.id)).slice(0, 3);
+  return <>{list.map(({ slot, todo }) => {
+    const title = slot.kind === 'group' ? groupName(d, slot.group_id) || 'Group session' : `Session with ${first(nameOf(d, slot.booked_by))}`;
+    return (
+      <div className="banner" key={slot.id}>
+        <span className="pulse" aria-hidden="true" />
+        <div className="b-body"><b>{title} finished {slot.day === today ? 'today' : fmt(slot.day)} at {hm(slot.start_time)}</b>
+          <div className="muted" style={{ fontSize: 13.5 }}>{todo.length} player{todo.length === 1 ? '' : 's'} waiting for a review: {todo.map((p) => first(nameOf(d, p))).join(', ')}</div></div>
+        <button className="btn" onClick={() => dismiss(slot.id)}>Dismiss</button>
+        <button className="btn primary" onClick={() => ui.review({ pids: todo, slot, groupId: slot.group_id }, () => dismiss(slot.id))}>Review now</button>
+      </div>
+    );
+  })}</>;
+}
+
+export function CoachApp() {
+  const { d, today } = useApp();
+  const [queue, setQueue] = useState<{ q: ReviewQueue; done?: () => void } | null>(null);
+  const [test, setTest] = useState<{ pid: string; fromAdd?: boolean } | null>(null);
+  const ready = [...new Set(d.requests.filter((r) => r.status === 'open' && r.day >= today).map((r) => r.day))]
+    .reduce((t, day) => t + (isWork(d, day) || offState(d, day).ready ? reqsOn(d, day).length : 0), 0);
+  const ui: CoachUI = { review: (q, done) => setQueue({ q, done }), test: (pid, fromAdd) => setTest({ pid, fromAdd }) };
+  return (
+    <UICtx.Provider value={ui}>
+      <Shell section="Coach" me={{ name: d.coach.name, photo: d.coach.photo_path, sub: 'Coach', to: '/settings' }} nav={[
+        { to: '/players', label: 'Players', icon: 'players' },
+        { to: '/groups', label: 'Groups', icon: 'groups' },
+        { to: '/calendar', label: 'Calendar', icon: 'calendar', badge: ready, alert: true },
+        { to: '/asks', label: 'Asks', icon: 'asks', badge: openAsks(d).length },
+        { to: '/settings', label: 'Settings', icon: 'settings' },
+      ]}>
+        <Routes>
+          <Route path="/players" element={<PlayerList />} />
+          <Route path="/players/:id" element={<PlayerPage />} />
+          <Route path="/groups" element={<GroupList />} />
+          <Route path="/groups/:id" element={<GroupPage />} />
+          <Route path="/calendar" element={<CoachCalendar />} />
+          <Route path="/asks" element={<AsksPage />} />
+          <Route path="/settings" element={<CoachSettings />} />
+          <Route path="*" element={<Navigate to="/players" replace />} />
+        </Routes>
+      </Shell>
+      {queue && <ReviewFlow queue={queue.q} onFinished={queue.done} onClose={() => setQueue(null)} />}
+      {test && <LevelTest pid={test.pid} fromAdd={test.fromAdd} onClose={() => setTest(null)} />}
+    </UICtx.Provider>
+  );
+}

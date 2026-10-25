@@ -1,0 +1,67 @@
+// Row shapes as they come back from Supabase (see supabase/migrations/0001_init.sql).
+
+export type Coach = {
+  id: string; user_id: string | null; email: string; name: string; photo_path: string | null; timezone: string;
+  slot_len: number; priority_hours: number; off_day_min: number; cutoff_days: number;
+  max_day: number; max_week: number; wa_template: string; bands: number[]; band_step: number;
+};
+export type Notif = { slots: boolean; reminders: boolean; reviews: boolean; invites: boolean };
+export type Player = {
+  id: string; coach_id: string; user_id: string | null; name: string; email: string; phone: string | null;
+  photo_path: string | null; level: number; since: string; allow_invites: boolean; notif: Notif;
+};
+export type Card = { id: string; coach_id: string; name: string; photo_path: string | null; allow_invites: boolean };
+export type LevelPoint = { id: string; player_id: string; day: string; level: number };
+export type Group = { id: string; coach_id: string; name: string };
+export type Member = { group_id: string; player_id: string };
+export type Skill = { id: string; coach_id: string; position: number; name: string; weight: number; descriptions: string[] };
+export type OptKind = 'well' | 'focus' | 'flag';
+export type Option = { id: string; coach_id: string; kind: OptKind; label: string; tip: string | null; position: number };
+export type Release = { id: string; coach_id: string; released_at: string; priority_until: string; posted: boolean };
+export type PartyStatus = 'pending' | 'joined' | 'declined';
+export type Slot = {
+  id: string; coach_id: string; day: string; start_time: string; duration: number; kind: 'private' | 'group';
+  group_id: string | null; status: 'draft' | 'open' | 'booked'; booked_by: string | null; guests: string[];
+  release_id: string | null; request_id: string | null;
+};
+export type SlotParty = { slot_id: string; player_id: string; status: PartyStatus };
+export type Request = {
+  id: string; coach_id: string; player_id: string; day: string; start_time: string; kind: 'private' | 'group';
+  guests: string[]; status: 'open' | 'accepted' | 'declined'; created_at: string;
+};
+export type RequestParty = { request_id: string; player_id: string; status: PartyStatus };
+export type Mood = 'great' | 'good' | 'tough';
+export type Review = {
+  id: string; coach_id: string; player_id: string; slot_id: string | null; group_id: string | null; day: string;
+  duration: number; mood: Mood; ratings: Record<string, number>; went_well: string[]; work_on: string[]; created_at: string;
+};
+export type ReviewPrivate = { review_id: string; flags: string[] };
+export type Assessment = {
+  id: string; player_id: string; day: string; scores: Record<string, number>; weights: Record<string, number>;
+  fed: Record<string, number>; pressure: Record<string, number>; total: number; max_total: number; level: number; weak: string | null; created_at: string;
+};
+export type Ask = { id: string; player_id: string; text: string; status: 'open' | 'planned'; created_at: string };
+
+export type Data = {
+  role: 'coach' | 'player';
+  coach: Coach;
+  me: Player | null;          // the signed-in player (player role only)
+  players: Player[];          // coach: all players; player: just themselves
+  cards: Card[];              // names + photos the user may see
+  history: LevelPoint[];
+  groups: Group[];
+  members: Member[];
+  skills: Skill[];
+  options: Option[];
+  workDays: string[];
+  releases: Release[];
+  slots: Slot[];
+  slotParty: SlotParty[];
+  requests: Request[];
+  reqParty: RequestParty[];
+  reviews: Review[];
+  reviewPrivate: ReviewPrivate[];
+  assessments: Assessment[];
+  asks: Ask[];
+  dayCounts: Record<string, number>; // open requests per day (all players, counts only)
+};

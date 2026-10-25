@@ -1,0 +1,106 @@
+import { useState } from 'react';
+import { supabase } from '../lib/supabase';
+import { useApp } from '../lib/store';
+import { errMsg, levelFrom, lv } from '../lib/util';
+import { Avatar, Breakdown, Sheet, SheetHead } from '../ui/kit';
+
+// Hassan's level test: 7 (editable) skills scored 1–5, with optional 10-ball counts per stage.
+export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: boolean; onClose: () => void }) {
+  const { d, today, run } = useApp();
+  const p = d.players.find((x) => x.id === pid)!;
+  const [scores, setScores] = useState<Record<string, number>>({});
+  const [fed, setFed] = useState<Record<string, number>>({});
+  const [press, setPress] = useState<Record<string, number>>({});
+  const [result, setResult] = useState(false);
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const skills = d.skills, maxPts = skills.reduce((t, s) => t + s.weight * 5, 0);
+  const done = skills.filter((s) => scores[s.name]).length, partial = skills.reduce((t, s) => t + (scores[s.name] || 0) * s.weight, 0);
+  const r = levelFrom(scores, skills, d.coach);
+  const weights = Object.fromEntries(skills.map((s) => [s.name, s.weight]));
+  const bump = (set: typeof setFed, k: string, delta: number) => set((o) => ({ ...o, [k]: o[k] == null ? (delta > 0 ? 1 : 0) : Math.min(10, Math.max(0, o[k] + delta)) }));
+
+  async function save(apply: boolean) {
+    setBusy(true); setErr('');
+    try {
+      const ins = await supabase.from('assessments').insert({ coach_id: d.coach.id, player_id: pid, day: today, scores, weights, fed, pressure: press, total: r.total, max_total: r.max, level: r.level, weak: r.weak });
+      if (ins.error) throw ins.error;
+      const ok = await run(async () => {
+        if (!apply) return { error: null };
+        const a = await supabase.from('players').update({ level: r.level }).eq('id', pid); if (a.error) return a;
+        return supabase.from('level_history').upsert({ coach_id: d.coach.id, player_id: pid, day: today, level: r.level }, { onConflict: 'player_id,day' });
+      }, apply ? `Level set to ${lv(r.level)}` : 'Level test saved');
+      if (ok) onClose();
+    } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+  }
+
+  if (!skills.length) return (
+    <Sheet onClose={onClose} labelledBy="lt-h"><SheetHead id="lt-h" title="Level test" onClose={onClose} />
+      <p className="empty">Add skills to your level test in Settings first.</p></Sheet>
+  );
+
+  if (result) return (
+    <Sheet onClose={onClose} labelledBy="lt-h">
+      <SheetHead id="lt-h" eyebrow="Level test result" title={p.name} onClose={onClose} avatar={<Avatar name={p.name} path={p.photo_path} />} />
+      <div className="result"><span className="eyebrow">Suggested level</span><div className="v">{lv(r.level)}</div><div className="muted">{r.total} of {r.max} points · band {r.base}</div></div>
+      {r.weak && <p className="flagline">Weakest-link rule applied: {r.weak} is 2 or more points below the rest, so the level drops by 0.5.</p>}
+      {r.level > 5 && <p className="flagline">Above level 5, a 1-on-1 test isn't enough. Confirm with match play against players of a known level.</p>}
+      <div className="panel"><h3>Breakdown</h3><Breakdown scores={scores} weights={weights} coach /></div>
+      {err && <p className="err">{err}</p>}
+      <div className="sheet-foot">
+        <button type="button" className="btn" onClick={() => setResult(false)}>← Edit scores</button>
+        <div className="r">
+          {!fromAdd && <button type="button" className="btn" disabled={busy} onClick={() => save(false)}>Save, keep {lv(p.level)}</button>}
+          <button type="button" className="btn primary" disabled={busy} onClick={() => save(true)}>Save &amp; set level {lv(r.level)}</button>
+        </div>
+      </div>
+    </Sheet>
+  );
+
+  return (
+    <Sheet onClose={onClose} labelledBy="lt-h">
+      <SheetHead id="lt-h" eyebrow="Level test · about 60 min" title={p.name} onClose={onClose} avatar={<Avatar name={p.name} path={p.photo_path} />} />
+      <details className="guide"><summary>How to run the test</summary>
+        <ol>
+          <li>Warm-up, 5–10 min. Rally freely and get a first impression. Don't score yet.</li>
+          <li>Fed balls, 15 min. Easy, predictable feeds for each skill to see technique.</li>
+          <li>Pressure, 15–20 min. Same skills with more pace, depth and direction changes.</li>
+          <li>Live play, 15 min. Patterns or points (2 vs 1, live rallies) for decisions and positioning.</li>
+        </ol>
+        <p>Feed 10 balls per drill and count the good ones with − and +. Base the final score mainly on pressure and live play. Between two descriptions? Take the lower one. Score right after each block.</p>
+      </details>
+      {skills.map((s) => {
+        const v = scores[s.name] || 0;
+        return (
+          <div className="acard" key={s.id}>
+            <div className="acard-h"><b>{s.name}</b><span className={'wt' + (s.weight > 1 ? ' x2' : '')}>{s.weight > 1 ? `Counts ×${s.weight}` : '×1'}</span></div>
+            <div className="counts">
+              {([['Fed balls', fed, setFed], ['Pressure', press, setPress]] as const).map(([l, obj, set]) => (
+                <div className="cnt" key={l}><span>{l}</span><span className="cbtns">
+                  <button type="button" className="icon-btn" aria-label={`${l}: one less`} onClick={() => bump(set, s.name, -1)}>−</button>
+                  <span className="num">{obj[s.name] == null ? '–' : obj[s.name]}/10</span>
+                  <button type="button" className="icon-btn" aria-label={`${l}: one more`} onClick={() => bump(set, s.name, 1)}>+</button>
+                </span></div>
+              ))}
+            </div>
+            <div className="five">{[1, 2, 3, 4, 5].map((n) => (
+              <button key={n} type="button" className={n === v ? 'on' : ''} title={s.descriptions[n - 1]} aria-label={`${s.name} ${n}: ${s.descriptions[n - 1]}`}
+                onClick={() => setScores({ ...scores, [s.name]: n })}>{n}</button>
+            ))}</div>
+            <p className="desc">{v ? <><b>{v}</b> · {s.descriptions[v - 1]}</> : 'Final score, mainly from pressure and live play'}</p>
+          </div>
+        );
+      })}
+      <div className="asum">
+        {done < skills.length ? <>
+          <div><div className="eyebrow">Points so far</div><div className="big num">{partial}<span className="muted" style={{ fontSize: 15 }}>/{maxPts}</span></div></div>
+          <div className="muted" style={{ flex: 1, fontSize: 13.5, minWidth: 120 }}>{skills.length - done} of {skills.length} skills left to score</div>
+          <button type="button" className="btn primary" disabled>See level</button>
+        </> : <>
+          <div><div className="eyebrow">Level</div><div className="big num">{lv(r.level)}</div></div>
+          <div className="muted" style={{ flex: 1, fontSize: 13.5, minWidth: 120 }}>{r.total} of {r.max} points{r.weak ? ' · weakest link −0.5' : ''}</div>
+          <button type="button" className="btn primary" onClick={() => setResult(true)}>See result</button>
+        </>}
+      </div>
+    </Sheet>
+  );
+}

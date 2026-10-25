@@ -1,0 +1,69 @@
+# Bandeja
+
+Padel coaching app. The coach reviews sessions with taps, runs level tests, manages groups and a week-by-week calendar; players see their reviews, level and progress, book slots (players get first pick before the WhatsApp group), request extra sessions and invite group mates.
+
+Installable web app (add to home screen on iPhone and Android). React + Vite on the front, Supabase (Postgres, Auth, Storage) behind it.
+
+> **Future: several trainers.** Every table carries a `coach_id`, so more trainers, each with their own players, can be added later without a rebuild. Today one coach is set up by email (see step 3). What's missing for multi-trainer: a way for a player who trains with two coaches to switch between them in the app, and a sign-up flow for new trainers.
+
+## Set up (once)
+
+### 1. Supabase database
+1. Supabase → **SQL Editor** → New query.
+2. Paste all of `supabase/migrations/0001_init.sql` and run it.
+
+### 2. Supabase emails (important)
+Supabase's built-in email only delivers to members of your Supabase team and allows about 2 emails an hour, so players would never get their confirmation email. Before inviting players, set up your own SMTP in **Authentication → Emails → SMTP Settings**. Two quick free options:
+- **Gmail:** host `smtp.gmail.com`, port `587`, user = your Gmail address, password = a Google *app password* (Google Account → Security → 2-Step Verification → App passwords).
+- **Brevo:** free plan, verify a sender address, then use the SMTP host, login and key from Brevo's SMTP & API page.
+
+Also set **Authentication → URL Configuration → Site URL** to your Vercel URL (step 4), and add the same URL under **Redirect URLs**. Confirmation and password-reset links point there.
+
+Keep **Confirm email** switched on (Authentication → Providers → Email). Accounts are linked to players by email, and confirmation is what proves the person owns that email.
+
+### 3. Make the coach account
+In the SQL Editor:
+```sql
+select public.create_coach('hassouniko259@yahoo.com', 'Hassan Hamdy');
+```
+This creates the coach with Hassan's level test and a short starter list of review options (all editable in Settings). Then the coach opens the app, taps **Create an account** with that email, confirms it, and signs in.
+
+### 4. Deploy on Vercel
+1. vercel.com → **Add New → Project** → import this GitHub repo. Framework preset: **Vite** (detected).
+2. Environment variables:
+   - `VITE_SUPABASE_URL` = `https://xihmbuhkqcdqafdqarxe.supabase.co`
+   - `VITE_SUPABASE_ANON_KEY` = the anon key from Supabase → Project Settings → API
+3. Deploy. Every push to `main` redeploys.
+
+## Adding players
+Coach → Players → **Add player** (name + email). The app gives you an invite message to send by WhatsApp. The player opens the link, taps **Create an account** with that exact email, confirms it, and lands in their account. If they signed up before you added them, they're linked as soon as you add them.
+
+## Install on a phone
+- **iPhone (Safari):** Share → **Add to Home Screen**.
+- **Android (Chrome):** menu → **Install app**.
+
+## Develop locally
+```bash
+cp .env.example .env   # fill in the two values
+npm install
+npm run dev
+```
+
+## How it's built
+- `supabase/migrations/0001_init.sql` — tables, row level security, booking functions (`book_slot`, `request_session`, `respond_invite`, `accept_requests`, `release_slots`), account linking, photo storage rules.
+  - Booking limits, party size and the off-day rule are enforced in the database, not just in the screens.
+  - Coach-only notes live in `review_private`, which players can never read.
+  - Players see other players only as name + photo through the `player_cards` view, and only group mates or people in a shared session.
+- `supabase/tests/` — stubs and a behaviour test to run the migration on plain Postgres.
+- `src/lib/store.tsx` — loads everything the signed-in person may see; `src/lib/derive.ts` combines it.
+- `src/coach/*`, `src/player/*` — the two sides of the app. `src/styles.css` — design tokens, dark and light themes.
+
+### Rules for changes (for Claude Code too)
+- Every new table: `enable row level security`, write its policies, and add `grant select, insert, update, delete on public.<table> to authenticated;` (tables are not exposed automatically).
+- Every new function the app calls: `grant execute on function ... to authenticated;` and never to `anon`.
+- Anything players must not be able to bypass belongs in a database function, not only in the UI.
+
+## Not in this first version
+- Push notifications (the player settings already store the preferences).
+- Players changing their own login email (ask the coach).
+- Payments.

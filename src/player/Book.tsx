@@ -1,0 +1,192 @@
+import { useState } from 'react';
+import { supabase } from '../lib/supabase';
+import { useApp } from '../lib/store';
+import type { Request, Slot } from '../lib/types';
+import { addDays, D, first, fmt, fmtDT, hm, short, TIMES, WD, WDL, weekOf } from '../lib/util';
+import { groupName, inPriority, isWork, limitHit, nameOf, offState, partyText, photoOf, releaseOf, reqParty, slotKey, slotParty, upcomingFor, weekUsed } from '../lib/derive';
+import { Avatar, Pick, Sheet, SheetHead } from '../ui/kit';
+import { matesOf } from './PlayerApp';
+
+type Party = { party: string[]; guests: string[] };
+
+function PartyPicker({ value, onChange }: { value: Party; onChange: (v: Party) => void }) {
+  const { d, toast } = useApp();
+  const [open, setOpen] = useState(false); const [guest, setGuest] = useState('');
+  const ms = matesOf(d), n = value.party.length + value.guests.length;
+  const full = () => { toast("A padel court fits 4. You've reached 3 others."); };
+  const addGuest = () => { const g = guest.trim(); if (!g) return; if (n >= 3) { full(); return; } onChange({ ...value, guests: [...value.guests, g] }); setGuest(''); setOpen(false); };
+  return (
+    <div className="field"><span className="lbl">Who else is playing? <span className="help">Up to 3 others ({n}/3). People from your groups get an invite to confirm.</span></span>
+      <div className="pick">
+        {ms.map((m) => <button key={m.id} type="button" aria-pressed={value.party.includes(m.id)} onClick={() => {
+          if (value.party.includes(m.id)) onChange({ ...value, party: value.party.filter((x) => x !== m.id) });
+          else if (n >= 3) full(); else onChange({ ...value, party: [...value.party, m.id] });
+        }}><Avatar name={m.name} path={m.photo_path} />{m.name}</button>)}
+        {value.guests.map((g, k) => <button key={g + k} type="button" className="guest" aria-pressed="true" aria-label={'Remove ' + g} onClick={() => onChange({ ...value, guests: value.guests.filter((_, j) => j !== k) })}>{g}</button>)}
+        {!open && <button type="button" className="add" disabled={n >= 3} onClick={() => setOpen(true)}>+ Someone else</button>}
+      </div>
+      {open && <span className="addrow"><input type="text" autoFocus placeholder="Their name" aria-label="Guest name" value={guest} onChange={(e) => setGuest(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addGuest(); } }} />
+        <button type="button" className="btn sm primary" onClick={addGuest}>Add</button><button type="button" className="btn sm" onClick={() => { setOpen(false); setGuest(''); }}>Cancel</button></span>}
+      {!ms.length && <span className="muted" style={{ fontSize: 13 }}>Once you're in a group, the people you train with show up here. Anyone else you can add by name.</span>}
+    </div>
+  );
+}
+
+function BookSheet({ slot, onClose }: { slot: Slot; onClose: () => void }) {
+  const { d, run } = useApp();
+  const [kind, setKind] = useState<'solo' | 'others'>('solo');
+  const [party, setParty] = useState<Party>({ party: [], guests: [] });
+  const confirm = async () => {
+    const p = kind === 'others' ? party : { party: [], guests: [] };
+    const ok = await run(() => supabase.rpc('book_slot', { p_slot: slot.id, p_party: p.party, p_guests: p.guests }),
+      `Booked ${fmt(slot.day)}, ${hm(slot.start_time)}${p.party.length ? `. ${p.party.length} invite${p.party.length === 1 ? '' : 's'} sent` : ''}`);
+    if (ok) onClose();
+  };
+  return (
+    <Sheet onClose={onClose} labelledBy="bk-h">
+      <SheetHead id="bk-h" eyebrow="Book a session" title={`${fmt(slot.day)}, ${hm(slot.start_time)}`} onClose={onClose} />
+      <p className="muted" style={{ margin: 0 }}>{slot.duration} min with {first(d.coach.name)}{inPriority(d, slot) ? ' · players first' : ''}</p>
+      <div className="field"><span className="lbl">Who's playing?</span><Pick options={[['solo', 'Just me'], ['others', 'Me and others']]} value={kind} onChange={(v) => setKind(v)} /></div>
+      {kind === 'others' && <PartyPicker value={party} onChange={setParty} />}
+      <div className="sheet-foot"><div className="r"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={confirm}>Confirm booking</button></div></div>
+    </Sheet>
+  );
+}
+
+export function InvitesPanel() {
+  const { d, nowKey, run } = useApp();
+  const me = d.me!.id;
+  const inv = [
+    ...d.slots.filter((s) => s.status === 'booked' && slotKey(s) > nowKey && slotParty(d, s.id).some((p) => p.player_id === me && p.status === 'pending')).map((o) => ({ k: 'slot' as const, o: o as Slot | Request, host: (o as Slot).booked_by! })),
+    ...d.requests.filter((r) => r.status === 'open' && reqParty(d, r.id).some((p) => p.player_id === me && p.status === 'pending')).map((o) => ({ k: 'request' as const, o: o as Slot | Request, host: (o as Request).player_id })),
+  ].sort((a, b) => slotKey(a.o).localeCompare(slotKey(b.o)));
+  if (!inv.length) return null;
+  const respond = (k: 'slot' | 'request', id: string, join: boolean, when: string) =>
+    run(() => supabase.rpc('respond_invite', { p_kind: k, p_id: id, p_join: join }), join ? `You're in. ${when}` : 'Invitation declined');
+  return (
+    <div className="panel"><h3>Invitations <span className="pill open">{inv.length}</span></h3>
+      {inv.map(({ k, o, host }) => {
+        const when = `${fmt(o.day)}, ${hm(o.start_time)}`;
+        return (
+          <div className="req" key={k + o.id}><Avatar name={nameOf(d, host)} path={photoOf(d, host)} />
+            <div className="body"><b>{first(nameOf(d, host))}</b> invited you to play
+              <div className="muted" style={{ fontSize: 13 }}>{when} · {k === 'slot' ? 'booked with the coach' : 'waiting for the coach to confirm'}</div>
+              <div className="acts"><button className="btn sm primary" onClick={() => respond(k, o.id, true, when)}>Join</button><button className="btn sm" onClick={() => respond(k, o.id, false, when)}>Decline</button></div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function BookPage() {
+  const { d, today, nowKey } = useApp();
+  const me = d.me!.id, c = d.coach;
+  const [booking, setBooking] = useState<Slot | null>(null);
+  const open = d.slots.filter((s) => s.status === 'open' && slotKey(s) > nowKey).sort((a, b) => slotKey(a).localeCompare(slotKey(b)));
+  const days = [...new Set(open.map((s) => s.day))];
+  const mine = upcomingFor(d, me, nowKey);
+  const myReqs = d.requests.filter((r) => r.day >= today && (r.player_id === me || reqParty(d, r.id).some((p) => p.player_id === me && p.status === 'joined'))).sort((a, b) => slotKey(a).localeCompare(slotKey(b)));
+  const [mon] = weekOf(addDays(today, 1)), used = weekUsed(d, me, mon);
+  const limits = [c.max_day ? `${c.max_day} a day` : '', c.max_week ? `${c.max_week} a week` : ''].filter(Boolean).join(' and ');
+  return (
+    <div className="stack-v">
+      <div><h2 className="h2">Book a session</h2><p className="muted sub">Open slots show up here first, before they're posted in the WhatsApp group.</p></div>
+      {limits && <p className="infoline">You can book up to {limits}.{c.max_week ? ` Week of ${short(mon)}: ${used} of ${c.max_week} used.` : ''}</p>}
+      <div className="pgrid" style={{ marginTop: 0 }}>
+        <div className="col">
+          <div className="panel"><h3>Open slots</h3>
+            {open.length ? days.map((day) => (
+              <div className="bday" key={day}><span className="eyebrow">{fmt(day)}</span>
+                {open.filter((s) => s.day === day).map((s) => (
+                  <div className="brow" key={s.id}>
+                    <span><span className="num">{hm(s.start_time)}</span> <span className="muted">· {s.duration} min</span>{inPriority(d, s) && <> <span className="due" title={'Until ' + fmtDT(releaseOf(d, s)!.priority_until)}>Players first</span></>}</span>
+                    {limitHit(d, me, s.day) ? <span className="muted" style={{ fontSize: 12.5 }}>Limit reached</span> : <button className="btn sm primary" onClick={() => setBooking(s)}>Book</button>}
+                  </div>
+                ))}
+              </div>
+            )) : <p className="empty">No open slots right now. New ones appear here before anyone else sees them.</p>}
+          </div>
+          <div className="panel"><h3>Request another time</h3><RequestForm /></div>
+        </div>
+        <div className="col">
+          <InvitesPanel />
+          <div className="panel"><h3>Your upcoming sessions</h3>
+            {mine.length ? mine.map((s) => {
+              const pt = s.kind === 'private' ? partyText(d, slotParty(d, s.id), s.guests) : '';
+              return (
+                <div className="uprow" key={s.id}><b>{fmt(s.day)}</b> <span className="num">{hm(s.start_time)}</span>
+                  <div className="muted" style={{ fontSize: 13 }}>{s.kind === 'group' ? groupName(d, s.group_id) || 'Group session' : s.booked_by !== me ? `${first(nameOf(d, s.booked_by))}'s session` : pt ? 'Your session' : 'Private session'} · {s.duration} min</div>
+                  {pt && <div className="party">{pt}</div>}
+                </div>
+              );
+            }) : <p className="empty">Nothing booked yet.</p>}
+          </div>
+          <div className="panel"><h3>Your requests</h3>{myReqs.length ? myReqs.map((r) => <RequestRow key={r.id} r={r} />) : <p className="empty">No requests yet.</p>}</div>
+        </div>
+      </div>
+      {booking && <BookSheet slot={booking} onClose={() => setBooking(null)} />}
+    </div>
+  );
+}
+
+function RequestRow({ r }: { r: Request }) {
+  const { d } = useApp();
+  const o = offState(d, r.day), pt = partyText(d, reqParty(d, r.id), r.guests);
+  let pill: JSX.Element, txt = '';
+  if (r.status === 'accepted') pill = <span className="pill planned">Confirmed</span>;
+  else if (r.status === 'declined') pill = <span className="pill dec">Declined</span>;
+  else if (!isWork(d, r.day) && !o.ready) { pill = <span className="pill open">{o.n} of {o.min}</span>; txt = `Coach isn't working that day yet · needs ${o.min - o.n} more request${o.min - o.n === 1 ? '' : 's'} by ${short(o.lapse)}`; }
+  else { pill = <span className="pill planned">With coach</span>; txt = 'Waiting for your coach to confirm'; }
+  return (
+    <div className="req"><div className="body">
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}><span><b>{fmt(r.day)}</b> <span className="num">{hm(r.start_time)}</span> <span className="muted">· {r.kind === 'group' ? 'Group' : 'Private'}</span></span>{pill}</div>
+      {pt && <div className="party">{pt}</div>}
+      {txt && <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>{txt}</div>}
+    </div></div>
+  );
+}
+
+function RequestForm() {
+  const { d, today, run } = useApp();
+  const me = d.me!.id;
+  const [day, setDay] = useState<string | null>(null);
+  const [time, setTime] = useState('18:00');
+  const [kind, setKind] = useState<'private' | 'group'>('private');
+  const [party, setParty] = useState<Party>({ party: [], guests: [] });
+  const days = [...Array(14)].map((_, k) => addDays(today, k + 1));
+  const hit = day ? limitHit(d, me, day) : null;
+  let info: JSX.Element | null = null;
+  if (day) {
+    const dn = WDL[D(day).getDay()];
+    if (hit) info = <p className="infoline off">{hit}</p>;
+    else if (isWork(d, day)) info = <p className="infoline">{first(d.coach.name)} is working on {dn}. They confirm the request.</p>;
+    else {
+      const o = offState(d, day), after = o.n + 1;
+      info = <p className="infoline off">{first(d.coach.name)} isn't working on {dn} yet. They open a day once {o.min} sessions are requested for it. {after >= o.min ? `Yours would make ${after}, enough for them to confirm.` : `With yours it would be ${after} of ${o.min}.`} If it isn't full by {fmt(o.lapse)}, the request lapses.</p>;
+    }
+  }
+  const send = async () => {
+    if (!day) return;
+    const o = offState(d, day), dn = WDL[D(day).getDay()];
+    const msg = isWork(d, day) ? 'Request sent to your coach' : o.n + 1 >= o.min ? `Request sent. ${dn} now has enough requests.` : `Request sent. ${o.min - o.n - 1} more needed for ${dn}.`;
+    const ok = await run(() => supabase.rpc('request_session', { p_coach: d.coach.id, p_day: day, p_time: time, p_kind: kind, p_party: kind === 'group' ? party.party : [], p_guests: kind === 'group' ? party.guests : [] }), msg);
+    if (ok) { setDay(null); setParty({ party: [], guests: [] }); }
+  };
+  return (
+    <div className="tp">
+      <div className="field"><span className="lbl">Day</span>
+        <div className="daychips">{days.map((x) => (
+          <button key={x} type="button" aria-pressed={day === x} onClick={() => setDay(x)}><span>{WD[D(x).getDay()]}</span><b>{D(x).getDate()}</b>{!isWork(d, x) && <span className="o">off</span>}</button>
+        ))}</div></div>
+      <div className="row2">
+        <div className="field"><label htmlFor="r-time">Start time</label><select id="r-time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select></div>
+        <div className="field"><span className="lbl">Type</span><Pick options={[['private', 'Private'], ['group', 'Group']]} value={kind} onChange={(v) => { setKind(v); if (v === 'private') setParty({ party: [], guests: [] }); }} /></div>
+      </div>
+      {kind === 'group' && <PartyPicker value={party} onChange={setParty} />}
+      {info}
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="btn primary" disabled={!day || !!hit} onClick={send}>Send request</button></div>
+    </div>
+  );
+}
