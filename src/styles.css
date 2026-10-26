@@ -297,6 +297,9 @@ details.guide p{margin:10px 0 0;color:var(--muted);font-size:13.5px}
 .slot.draft{border-style:dashed;color:var(--muted)}
 .slot .x{border:0;background:none;color:var(--faint);font-size:15px;padding:0 2px;line-height:1}
 .slot .x:hover{color:var(--accent)}
+.slot .n{flex:none;font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--accent);color:#fff}
+.slot.has-rq{cursor:pointer;border-color:var(--accent)}
+.slot.has-rq:hover{background:var(--surface)}
 .dreq{border-top:1px dashed var(--line);margin-top:4px;padding-top:9px;display:flex;flex-direction:column;gap:7px;font-size:12.5px}
 .meter{height:4px;border-radius:2px;background:var(--line);overflow:hidden}
 .meter i{display:block;height:100%;background:var(--accent)}

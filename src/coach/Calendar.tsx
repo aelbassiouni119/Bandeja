@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
-import type { Request, Release } from '../lib/types';
+import type { Request, Release, Slot } from '../lib/types';
 import { addDays, D, first, fmt, fmtDT, hm, short, TIMES, WD, WDL } from '../lib/util';
-import { isWork, nameOf, offState, partySize, reqParty, reqsOn, slotLabel, slotsOn } from '../lib/derive';
-import { Sheet, SheetHead } from '../ui/kit';
+import { inRequest, isWork, nameOf, offState, partyText, photoOf, reqParty, reqsOn, requestsOnSlot, seatsTaken, slotLabel, slotsOn } from '../lib/derive';
+import { Avatar, Sheet, SheetHead } from '../ui/kit';
 
 const baseMonday = (today: string) => { const wd = D(today).getDay(); return addDays(today, wd === 0 ? 1 : 1 - wd); };
 
@@ -37,7 +37,7 @@ export function CoachCalendar() {
       </div>
       {live.map((r) => <ReleaseBanner key={r.id} r={r} onPost={() => setWa(r)} />)}
       <div className="legend">
-        <span><i style={{ borderStyle: 'dashed' }} />Draft</span><span><i />Open</span>
+        <span><i style={{ borderStyle: 'dashed' }} />Draft</span><span><i />Offered</span>
         <span><i style={{ background: 'var(--raise)', borderColor: 'var(--raise)' }} />Booked</span>
         <span><i style={{ borderLeft: '3px solid var(--fg)' }} />Group</span>
         <span><i style={{ background: 'repeating-linear-gradient(135deg,var(--surface) 0 3px,var(--bg) 3px 6px)' }} />Off day</span>
@@ -51,15 +51,18 @@ export function CoachCalendar() {
 
 function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boolean; setAdding: (d: string | null) => void; toggle: () => void }) {
   const { d, today, run } = useApp();
-  const work = isWork(d, day), past = day < today, ss = slotsOn(d, day), rs = reqsOn(d, day), o = offState(d, day);
+  const work = isWork(d, day), past = day < today, ss = slotsOn(d, day), rs = reqsOn(d, day).filter((r) => !r.slot_id), o = offState(d, day);
+  const [sheet, setSheet] = useState<Slot | null>(null);
+  const [assign, setAssign] = useState<Request | null>(null);
   const accept = (ids: string[]) => run(() => supabase.rpc('accept_requests', { p_ids: ids }), ids.length > 1 ? `${ids.length} sessions confirmed` : 'Confirmed');
-  const decline = (r: Request) => run(() => supabase.from('booking_requests').update({ status: 'declined' }).eq('id', r.id), 'Request declined');
+  const decline = (r: Request) => run(() => supabase.rpc('decline_request', { p_id: r.id }), 'Request declined');
   const reqRow = (r: Request, can: boolean) => {
-    const n = partySize(reqParty(d, r.id), r.guests);
+    const t = seatsTaken(d, r), grp = r.kind === 'group';
     return (
       <div className="rq" key={r.id}>
-        <span className="trunc"><span className="num">{hm(r.start_time)}</span> {first(nameOf(d, r.player_id))}{r.kind === 'group' ? (n ? ` +${n}` : ' · group') : ''}</span>
+        <span className="trunc"><span className="num">{hm(r.start_time)}</span> {first(nameOf(d, r.player_id))}{grp ? ` · ${t} of ${r.seats}` : ''}</span>
         <span className="acts">{can && <button className="mini ok" aria-label={'Accept ' + nameOf(d, r.player_id)} onClick={() => accept([r.id])}>✓</button>}
+          {grp && t < r.seats && <button className="mini" aria-label={'Add a player to ' + nameOf(d, r.player_id) + "'s session"} onClick={() => setAssign(r)}>+</button>}
           <button className="mini" aria-label={'Decline ' + nameOf(d, r.player_id)} onClick={() => decline(r)}>×</button></span>
       </div>
     );
@@ -69,12 +72,16 @@ function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boole
       <div className="dh"><b>{WD[D(day).getDay()]} {D(day).getDate()}</b>
         {!past && <button className={'dtog' + (work ? ' on' : '')} onClick={toggle} aria-label={work ? 'Work day. Tap to remove it' : 'Not a work day. Tap to add it'}>{work ? 'Work day ✓' : '+ Work day'}</button>}</div>
       <div className="db">
-        {ss.length ? ss.map((s) => (
-          <div key={s.id} className={'slot ' + s.status + (s.kind === 'group' ? ' group' : '')}>
+        {ss.length ? ss.map((s) => {
+          const rq = s.status === 'open' ? requestsOnSlot(d, s.id).length : 0;
+          return (
+          <div key={s.id} className={'slot ' + s.status + (s.kind === 'group' ? ' group' : '') + (rq ? ' has-rq' : '')} onClick={rq ? () => setSheet(s) : undefined} role={rq ? 'button' : undefined} tabIndex={rq ? 0 : undefined}
+            onKeyDown={rq ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet(s); } } : undefined} aria-label={rq ? `${hm(s.start_time)}: ${rq} request${rq === 1 ? '' : 's'}. Open` : undefined}>
             <span className="t">{hm(s.start_time)}</span><span className="l" title={slotLabel(d, s)}>{slotLabel(d, s)}</span>
-            {!past && !(s.status === 'booked' && s.kind === 'private') && <button className="x" aria-label={`Remove ${hm(s.start_time)} slot`} onClick={() => run(() => supabase.from('slots').delete().eq('id', s.id), 'Slot removed')}>×</button>}
+            {rq > 0 && <span className="n">{rq}</span>}
+            {!past && !rq && !(s.status === 'booked' && s.kind === 'private') && <button className="x" aria-label={`Remove ${hm(s.start_time)} slot`} onClick={() => run(() => supabase.from('slots').delete().eq('id', s.id), 'Slot removed')}>×</button>}
           </div>
-        )) : <p className="empty" style={{ fontSize: 12.5, padding: 2 }}>{work ? 'No slots yet' : 'Not working'}</p>}
+        ); }) : <p className="empty" style={{ fontSize: 12.5, padding: 2 }}>{work ? 'No slots yet' : 'Not working'}</p>}
         {rs.length > 0 && !past && (work ? (
           <div className="dreq"><span className="eyebrow">Requests</span>{rs.map((r) => reqRow(r, true))}</div>
         ) : (
@@ -87,7 +94,47 @@ function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boole
         ))}
       </div>
       {!past && (adding ? <AddSlot day={day} onDone={() => setAdding(null)} /> : <div className="dadd"><button className="linkbtn" onClick={() => setAdding(day)}>+ Add slot</button></div>)}
+      {sheet && <SlotRequestsSheet slot={sheet} onClose={() => setSheet(null)} />}
+      {assign && <AssignSheet r={assign} onClose={() => setAssign(null)} />}
     </section>
+  );
+}
+
+// Who asked for an offered slot. Confirming one gives them the slot and tells the others.
+function SlotRequestsSheet({ slot, onClose }: { slot: Slot; onClose: () => void }) {
+  const { d, run } = useApp();
+  const rq = requestsOnSlot(d, slot.id);
+  const [assign, setAssign] = useState<Request | null>(null);
+  const accept = async (r: Request) => { if (await run(() => supabase.rpc('accept_requests', { p_ids: [r.id] }), `Confirmed for ${first(nameOf(d, r.player_id))}. The others were told.`)) onClose(); };
+  const decline = (r: Request) => run(() => supabase.rpc('decline_request', { p_id: r.id }), 'Request declined');
+  return (
+    <Sheet onClose={onClose} labelledBy="sr-h">
+      <SheetHead id="sr-h" eyebrow="Requests" title={`${fmt(slot.day)}, ${hm(slot.start_time)}`} onClose={onClose} />
+      {rq.length === 0 && <p className="empty">No requests yet.</p>}
+      {rq.map((r) => { const t = seatsTaken(d, r), pt = partyText(d, reqParty(d, r.id), r.guests); return (
+        <div className="req" key={r.id}><Avatar name={nameOf(d, r.player_id)} path={photoOf(d, r.player_id)} />
+          <div className="body"><b>{nameOf(d, r.player_id)}</b> <span className="muted">· {r.kind === 'group' ? `Group · ${t} of ${r.seats}` : 'Private'}</span>
+            {pt && <div className="party">{pt}</div>}
+            <div className="acts"><button className="btn sm primary" onClick={() => accept(r)}>Confirm</button>
+              {r.kind === 'group' && t < r.seats && <button className="btn sm" onClick={() => setAssign(r)}>Add player</button>}
+              <button className="btn sm" onClick={() => decline(r)}>Decline</button></div>
+          </div></div>); })}
+      {assign && <AssignSheet r={assign} onClose={() => setAssign(null)} />}
+    </Sheet>
+  );
+}
+
+// Coach fills a free seat on a group request from the player list.
+function AssignSheet({ r, onClose }: { r: Request; onClose: () => void }) {
+  const { d, run } = useApp();
+  const ps = d.players.filter((p) => !inRequest(d, r, p.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const add = async (pid: string, name: string) => { if (await run(() => supabase.rpc('assign_to_request', { p_id: r.id, p_player: pid }), `${first(name)} added`)) onClose(); };
+  return (
+    <Sheet onClose={onClose} labelledBy="as-h">
+      <SheetHead id="as-h" eyebrow={`${fmt(r.day)}, ${hm(r.start_time)} · ${seatsTaken(d, r)} of ${r.seats}`} title="Add a player" onClose={onClose} />
+      <div className="pick">{ps.map((p) => <button key={p.id} type="button" onClick={() => add(p.id, p.name)}><Avatar name={p.name} path={p.photo_path} />{p.name}</button>)}</div>
+      {!ps.length && <p className="empty">Everyone is already in.</p>}
+    </Sheet>
   );
 }
 
@@ -109,7 +156,7 @@ function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
     <div className="dadd">
       <select aria-label="Start time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => <option key={t} disabled={taken.includes(t)}>{t}</option>)}</select>
       <select aria-label="Session type" value={kind} onChange={(e) => setKind(e.target.value)}>
-        <option value="private">Private · open for booking</option>
+        <option value="private">Private · players can request it</option>
         {d.groups.map((g) => <option key={g.id} value={g.id}>Group · {g.name}</option>)}
       </select>
       <div style={{ display: 'flex', gap: 6 }}><button className="btn sm primary" onClick={save}>Add</button><button className="btn sm" onClick={onDone}>Cancel</button></div>
@@ -124,7 +171,7 @@ function ReleaseBanner({ r, onPost }: { r: Release; onPost: () => void }) {
   return (
     <div className="banner"><span className="pulse" aria-hidden="true" />
       <div className="b-body"><b>{live ? `Players first until ${fmtDT(r.priority_until)}` : 'Players-first window is over'}</b>
-        <div className="muted" style={{ fontSize: 13.5 }}>{ss.length} released slot{ss.length === 1 ? '' : 's'} · {ss.length - open} booked in the app · {open} still open. {live ? "After that, post what's left to your WhatsApp group." : "Post what's left to your WhatsApp group."}</div></div>
+        <div className="muted" style={{ fontSize: 13.5 }}>{ss.length} released slot{ss.length === 1 ? '' : 's'} · {ss.length - open} confirmed in the app · {open} still offered. {live ? "After that, post what's left to your WhatsApp group." : "Post what's left to your WhatsApp group."}</div></div>
       <button className={'btn' + (live ? '' : ' primary')} onClick={onPost}>{live ? 'Post to WhatsApp early' : 'Post to WhatsApp'}</button>
     </div>
   );
@@ -139,7 +186,7 @@ function ReleaseSheet({ onClose }: { onClose: () => void }) {
       <SheetHead id="rel-h" title="Release new slots" onClose={onClose} />
       <div className="panel"><h3>{dr.length} slot{dr.length === 1 ? '' : 's'}</h3>
         {dr.map((s) => <div className="brow" key={s.id} style={{ padding: '6px 0' }}><span>{fmt(s.day)}</span><span className="num">{hm(s.start_time)} · {s.duration} min</span></div>)}</div>
-      <p className="infoline"><b>1.</b> Players in the app see these first, for {h} hours (until {fmtDT(until)}).<br /><b>2.</b> Then you post whatever's left to your WhatsApp group. The app prepares the message.</p>
+      <p className="infoline"><b>1.</b> Players in the app can request these first, for {h} hours (until {fmtDT(until)}). You confirm each one.<br /><b>2.</b> Then you post whatever's left to your WhatsApp group. The app prepares the message.</p>
       <div className="sheet-foot"><div className="r"><button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn primary" onClick={async () => { if (await run(() => supabase.rpc('release_slots', { p_coach: d.coach.id }), `${dr.length} slots released to app players`)) onClose(); }}>Release to app players</button></div></div>
     </Sheet>
