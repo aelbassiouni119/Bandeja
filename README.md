@@ -1,6 +1,6 @@
 # Bandeja
 
-Padel coaching app. The coach reviews sessions with taps, runs level tests, manages groups and a week-by-week calendar; players see their reviews, level and progress, book slots (players get first pick before the WhatsApp group), request extra sessions and invite group mates.
+Padel coaching app. The coach reviews sessions with taps, runs level tests, manages groups and a week-by-week calendar; players see their reviews, level and progress, request times (players get first pick before the WhatsApp group, the coach confirms every booking), open or join group sessions, and invite other players.
 
 Installable web app (add to home screen on iPhone and Android). React + Vite on the front, Supabase (Postgres, Auth, Storage) behind it.
 
@@ -57,13 +57,14 @@ npm run dev
 ```
 
 ## How it's built
+- `supabase/migrations/0003_requests.sql` — request-based booking (players request, the coach confirms one request per slot and the others are told), open group sessions that players can join or the coach can fill, and the `notifications` table written only by those functions.
 - `supabase/migrations/0002_admins.sql` — `coach_admins`: extra logins that act as a coach (see step 5).
 - `supabase/migrations/0001_init.sql` — tables, row level security, booking functions (`book_slot`, `request_session`, `respond_invite`, `accept_requests`, `release_slots`), account linking, photo storage rules.
-  - Booking limits, party size and the off-day rule are enforced in the database, not just in the screens.
+  - Booking limits, party size (3 players, the coach is the 4th), and the off-day rule are enforced in the database, not just in the screens.
   - Coach-only notes live in `review_private`, which players can never read.
-  - Players see other players only as name + photo through the `player_cards` view, and only group mates or people in a shared session.
+  - Players see other players only as name + photo through the `player_cards` view: everyone of the same coach who allows invites, plus people in a shared session.
 - `supabase/tests/` — stubs and behaviour tests, run on plain Postgres (e.g. a `postgres:16` Docker container):
-  `psql < supabase_stubs.sql`, then each migration in order, then `rls_test.sql` and `admins_test.sql` on a fresh database each. The expected results are in the comments.
+  `psql < supabase_stubs.sql`, then each migration in order, then `rls_test.sql`, `admins_test.sql` and `requests_test.sql` on a fresh database each. The expected results are in the comments.
 - `src/lib/store.tsx` — loads everything the signed-in person may see; `src/lib/derive.ts` combines it.
 - `src/coach/*`, `src/player/*` — the two sides of the app. `src/styles.css` — design tokens, dark and light themes.
 
@@ -73,6 +74,6 @@ npm run dev
 - Anything players must not be able to bypass belongs in a database function, not only in the UI.
 
 ## Not in this first version
-- Push notifications (the player settings already store the preferences).
+- Delivering notifications by email or push. They are stored in the `notifications` table and shown in the app (Home → Updates); sending them out still needs a mail service and a server function. The player settings already store the preferences.
 - Players changing their own login email (ask the coach).
 - Payments.
