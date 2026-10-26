@@ -41,6 +41,8 @@ set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-000
 select 'marco sees invite' t, count(*) from notifications where kind='invite';                   -- 1
 select public.respond_invite('request', :'r_lena', true);
 select 'marco in party' t, status from request_party where request_id = :'r_lena' and player_id = :'marco';   -- joined
+select public.request_session(:'coach_id', null, null, 'private', '{}', '{}', :'s1', 1);           -- error: already in a request for it
+select public.request_session(:'coach_id', current_date+3, '17:30', 'private', '{}', '{}', null, 1);   -- error: already a session at that time
 reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c3';
 select public.request_session(:'coach_id', null, null, 'private', '{}', '{}', :'s1', 1) as r_sofia \gset
@@ -61,7 +63,7 @@ select 'slot booked by lena' t, status = 'booked' and booked_by = :'lena' and re
 select 'slot party copied' t, count(*) from slot_party where slot_id = :'s1' and status='joined';  -- 2
 select 'sofia declined filled' t, status, decline_reason from booking_requests where id = :'r_sofia';   -- declined, filled
 select 'notifs' t, player_id = :'lena' as lena, kind from notifications where kind in ('group_confirmed','filled') order by kind, lena;
--- expected: filled → sofia (she was also in lena's group, but her OWN request lost; she gets group_confirmed for lena's and filled for hers)
+-- expected: 3 x group_confirmed (lena, marco, sofia) and NO filled: sofia's own request lost, but she is in the winning one
 select public.accept_requests(array[:'r_sofia']::uuid[]);                                          -- 0 (not open any more)
 reset role;
 
@@ -72,16 +74,33 @@ reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 select public.respond_invite('request', :'r_marco', true);
 select public.cancel_request(:'r_lena');                                                           -- error: not open
+select public.leave_request(:'r_marco');
+select 'lena left' t, status from request_party where request_id = :'r_marco' and player_id = :'lena';   -- declined
+select public.leave_request(:'r_marco');                                                           -- error: not in it
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b2';
+select 'marco told lena left' t, count(*) from notifications where kind='invite_answer' and text like 'Lena left%';   -- 1
+select public.request_session(:'coach_id', null, null, 'group', array[:'sofia']::uuid[], '{}', :'s2', 2);   -- error: already requested s2
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c3';
+select public.join_group_request(:'r_marco');                                                      -- ok: Lena's seat is free again (pending invite for sofia? no: she joins)
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b2';
 select public.cancel_request(:'r_marco');
 select 'marco cancelled' t, status from booking_requests where id = :'r_marco';                    -- cancelled
 reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
-select 'lena got cancelled' t, count(*) from notifications where kind='cancelled';                 -- 1
+select 'lena got cancelled' t, count(*) from notifications where kind='cancelled';                 -- 0 (she had left)
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c3';
+select 'sofia got cancelled' t, count(*) from notifications where kind='cancelled';                -- 1
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 -- notifications: only read_at may change, no inserts
-update notifications set read_at = now() where kind='cancelled';                                   -- ok
-update notifications set text = 'x' where kind='cancelled';                                        -- error
+update notifications set read_at = now() where kind='group_confirmed';                             -- ok
+update notifications set text = 'x' where kind='group_confirmed';                                  -- error: only read_at
 insert into notifications (coach_id, player_id, kind, text) values (:'coach_id', :'lena', 'filled', 'x');   -- error
 reset role;
 

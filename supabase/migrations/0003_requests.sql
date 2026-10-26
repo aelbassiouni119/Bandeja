@@ -59,16 +59,23 @@ language sql stable security definer set search_path = public as $$
   select array(select player_id from booking_requests where id = rid
                union select player_id from request_party where request_id = rid and status = 'joined')
 $$;
+-- internal: requester + everyone invited who hasn't declined (for bad news: cancelled, declined, filled)
+create or replace function public.request_everyone(rid uuid) returns uuid[]
+language sql stable security definer set search_path = public as $$
+  select array(select player_id from booking_requests where id = rid
+               union select player_id from request_party where request_id = rid and status <> 'declined')
+$$;
 -- internal: "Fri 3 Nov, 18:00"
 create or replace function public.when_text(d date, t time) returns text
 language sql immutable as $$ select to_char(d, 'Dy FMDD Mon') || ', ' || to_char(t, 'HH24:MI') $$;
 create or replace function public.first_name(pid uuid) returns text
 language sql stable security definer set search_path = public as $$ select split_part(name, ' ', 1) from players where id = pid $$;
--- open group requests of my coach that still have a free seat or that I'm part of (for the Book page)
+-- open, upcoming group requests of my coach (for the Book page; the app hides full ones)
 create or replace function public.open_group_request_ids() returns setof uuid
 language sql stable security definer set search_path = public as $$
   select r.id from booking_requests r
   where r.status = 'open' and r.kind = 'group' and r.coach_id in (select public.my_coaches_as_player())
+    and (r.day + r.start_time) > public.coach_now(r.coach_id)
 $$;
 
 -- ---------------------------------------------------------------- visibility: everyone who allows invites
@@ -138,8 +145,9 @@ begin
     select * into s from slots where id = p_slot and coach_id = p_coach for update;
     if s.id is null or s.status <> 'open' or s.kind <> 'private' then raise exception 'That time is no longer offered.'; end if;
     if (s.day + s.start_time) <= public.coach_now(p_coach) then raise exception 'That time has already passed.'; end if;
-    if exists (select 1 from booking_requests r where r.slot_id = p_slot and r.player_id = me.id and r.status = 'open') then
-      raise exception 'You already requested that time.';
+    if exists (select 1 from booking_requests r where r.slot_id = p_slot and r.status = 'open'
+               and (r.player_id = me.id or exists (select 1 from request_party rp where rp.request_id = r.id and rp.player_id = me.id and rp.status <> 'declined'))) then
+      raise exception 'You already requested that time, or you are in a session request for it.';
     end if;
     d := s.day; t := s.start_time;
   else
@@ -148,6 +156,9 @@ begin
     if d <= today or d > today + 14 then raise exception 'Pick a day within the next two weeks.'; end if;
     if not exists (select 1 from work_days w where w.coach_id = p_coach and w.day = d) and today > d - c.cutoff_days then
       raise exception 'It''s too late to open that day. Pick another day.';
+    end if;
+    if exists (select 1 from slots x where x.coach_id = p_coach and x.day = d and x.start_time = t) then
+      raise exception 'There is already a session at that time. If it is offered, request it from the list.';
     end if;
   end if;
   perform public.check_limits(me.id, d);
@@ -178,8 +189,22 @@ begin
   if r.status <> 'open' then raise exception 'That request is no longer open.'; end if;
   update booking_requests set status = 'cancelled' where id = p_id;
   perform public.notify(r.coach_id,
-    array(select player_id from request_party where request_id = p_id and status = 'joined'), 'cancelled',
+    array(select player_id from request_party where request_id = p_id and status <> 'declined'), 'cancelled',
     public.first_name(r.player_id) || ' cancelled the session request for ' || public.when_text(r.day, r.start_time) || '.', 'request', p_id);
+end $$;
+
+-- A player who joined (or was invited to) someone else's request steps out of it.
+create or replace function public.leave_request(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare r booking_requests; me uuid;
+begin
+  select * into r from booking_requests where id = p_id for update;
+  if r.id is null or r.status <> 'open' then raise exception 'That request is no longer open.'; end if;
+  select rp.player_id into me from request_party rp where rp.request_id = p_id and rp.player_id in (select public.my_player_ids()) and rp.status <> 'declined';
+  if me is null then raise exception 'You are not in that request.'; end if;
+  update request_party set status = 'declined' where request_id = p_id and player_id = me;
+  perform public.notify(r.coach_id, array[r.player_id], 'invite_answer',
+    public.first_name(me) || ' left your session request for ' || public.when_text(r.day, r.start_time) || '.', 'request', p_id);
 end $$;
 
 create or replace function public.respond_invite(p_kind text, p_id uuid, p_join boolean)
@@ -214,6 +239,7 @@ declare r booking_requests; me uuid;
 begin
   select * into r from booking_requests where id = p_id for update;
   if r.id is null or r.status <> 'open' or r.kind <> 'group' then raise exception 'That group session is no longer open.'; end if;
+  if (r.day + r.start_time) <= public.coach_now(r.coach_id) then raise exception 'That time has already passed.'; end if;
   select id into me from players where user_id = auth.uid() and coach_id = r.coach_id;
   if me is null then raise exception 'You are not a player of this coach.'; end if;
   if me = r.player_id or exists (select 1 from request_party where request_id = p_id and player_id = me) then
@@ -252,7 +278,7 @@ begin
   if r.id is null or not public.is_coach(r.coach_id) then raise exception 'Not allowed.'; end if;
   if r.status <> 'open' then raise exception 'That request is no longer open.'; end if;
   update booking_requests set status = 'declined', decline_reason = 'coach' where id = p_id;
-  perform public.notify(r.coach_id, public.request_people(p_id), 'declined',
+  perform public.notify(r.coach_id, public.request_everyone(p_id), 'declined',
     'Your coach can''t do ' || public.when_text(r.day, r.start_time) || '. Pick another time.', 'request', p_id);
 end $$;
 
@@ -260,14 +286,21 @@ end $$;
 -- requests on the same slot as 'filled', and notifies everyone involved.
 create or replace function public.accept_requests(p_ids uuid[]) returns int
 language plpgsql security definer set search_path = public as $$
-declare r booking_requests; s slots; sid uuid; n int := 0; c coaches; lost uuid; txt text;
+declare r booking_requests; s slots; sid uuid; n int := 0; c coaches; lost uuid; txt text; rid uuid;
 begin
-  for r in select * from booking_requests where id = any(p_ids) and status = 'open' for update loop
+  -- Lock order: slot first, then the request. Two coaches' tabs confirming different requests on the
+  -- same slot then queue on the slot instead of deadlocking, and the second one gets a clear message.
+  for rid in select id from booking_requests where id = any(p_ids) and status = 'open' loop
+    select * into r from booking_requests where id = rid;
     if not public.is_coach(r.coach_id) then raise exception 'Not allowed.'; end if;
     select * into c from coaches where id = r.coach_id;
     if r.slot_id is not null then
       select * into s from slots where id = r.slot_id for update;
       if s.status <> 'open' then raise exception 'That time was already given to someone else.'; end if;
+    end if;
+    select * into r from booking_requests where id = rid and status = 'open' for update;
+    if r.id is null then raise exception 'That request is no longer open.'; end if;
+    if r.slot_id is not null then
       update slots set status = 'booked', booked_by = r.player_id, guests = r.guests, request_id = r.id where id = s.id;
       sid := s.id;
     else
@@ -290,9 +323,10 @@ begin
     perform public.notify(r.coach_id, public.request_people(r.id), case when r.kind = 'group' then 'group_confirmed' else 'confirmed' end, txt, 'slot', sid);
     -- everyone else who wanted that slot
     if r.slot_id is not null then
-      for lost in select id from booking_requests where slot_id = r.slot_id and status = 'open' and id <> r.id loop
-        update booking_requests set status = 'declined', decline_reason = 'filled' where id = lost;
-        perform public.notify(r.coach_id, public.request_people(lost), 'filled',
+      for lost in select id from booking_requests where slot_id = r.slot_id and status = 'open' and id <> r.id for update loop
+        update booking_requests set status = 'declined', decline_reason = 'filled' where id = lost and status = 'open';
+        -- people who are also in the winning request already got "confirmed"; don't tell them it's gone
+        perform public.notify(r.coach_id, array(select x from unnest(public.request_everyone(lost)) x where x <> all (public.request_people(r.id))), 'filled',
           public.when_text(r.day, r.start_time) || ' went to someone else. Pick another time.', 'request', lost);
       end loop;
     end if;
@@ -307,6 +341,7 @@ revoke execute on all functions in schema public from public, anon, authenticate
 grant execute on function
   public.request_session(uuid, date, time, text, uuid[], text[], uuid, int),
   public.cancel_request(uuid),
+  public.leave_request(uuid),
   public.join_group_request(uuid),
   public.assign_to_request(uuid, uuid),
   public.decline_request(uuid),
@@ -319,5 +354,5 @@ grant execute on function
   public.my_group_ids(), public.my_mates(), public.my_slot_ids(), public.my_request_ids(),
   public.open_group_request_ids(), public.can_see_player(uuid), public.can_write_avatar(text)
   to authenticated;
--- Internal only (no grant): notify, request_people, when_text, first_name, request_seats_taken, check_party,
+-- Internal only (no grant): notify, request_people, request_everyone, when_text, first_name, request_seats_taken, check_party,
 -- check_limits, count_sessions, coach_now, create_coach, seed_coach_defaults, add_coach_admin, trigger functions.

@@ -44,7 +44,7 @@ function NotificationsPanel() {
   const { d, run, today } = useApp();
   const list = d.notifications.slice(0, 12);
   if (!list.length) return null;
-  const unread = list.filter((n) => !n.read_at).map((n) => n.id);
+  const unread = d.notifications.filter((n) => !n.read_at).map((n) => n.id);
   const markRead = () => run(() => supabase.from('notifications').update({ read_at: new Date().toISOString() }).in('id', unread));
   return (
     <div className="panel"><h3>Updates {unread.length > 0 && <span className="pill open">{unread.length}</span>}{unread.length > 0 && <button className="btn sm" onClick={markRead}>Mark all read</button>}</h3>

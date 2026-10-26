@@ -169,12 +169,13 @@ function RequestRow({ r }: { r: Request }) {
   else { pill = <span className="pill planned">With coach</span>; txt = 'Waiting for your coach to confirm'; }
   const seats = r.kind === 'group' ? ` · ${seatsTaken(d, r)} of ${r.seats}` : '';
   const cancel = () => run(() => supabase.rpc('cancel_request', { p_id: r.id }), 'Request cancelled');
+  const leave = () => run(() => supabase.rpc('leave_request', { p_id: r.id }), 'You left that session request');
   return (
     <div className="req"><div className="body">
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}><span><b>{fmt(r.day)}</b> <span className="num">{hm(r.start_time)}</span> <span className="muted">· {r.kind === 'group' ? 'Group' : 'Private'}{seats}</span></span>{pill}</div>
       {pt && <div className="party">{pt}</div>}
       {txt && <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>{txt}</div>}
-      {r.status === 'open' && r.player_id === me && <div className="acts"><button className="btn sm" onClick={cancel}>Cancel request</button></div>}
+      {r.status === 'open' && <div className="acts">{r.player_id === me ? <button className="btn sm" onClick={cancel}>Cancel request</button> : <button className="btn sm" onClick={leave}>Leave</button>}</div>}
     </div></div>
   );
 }
