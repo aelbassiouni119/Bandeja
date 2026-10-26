@@ -3,9 +3,8 @@ import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Request, Slot } from '../lib/types';
 import { addDays, D, first, fmt, fmtDT, hm, short, TIMES, WD, WDL, weekOf } from '../lib/util';
-import { groupName, inPriority, isWork, limitHit, nameOf, offState, partyText, photoOf, releaseOf, reqParty, slotKey, slotParty, upcomingFor, weekUsed } from '../lib/derive';
+import { groupName, inPriority, isWork, limitHit, matesOf, nameOf, offState, partyText, photoOf, releaseOf, reqParty, slotKey, slotParty, upcomingFor, weekUsed } from '../lib/derive';
 import { Avatar, Pick, Sheet, SheetHead } from '../ui/kit';
-import { matesOf } from './PlayerApp';
 
 type Party = { party: string[]; guests: string[] };
 

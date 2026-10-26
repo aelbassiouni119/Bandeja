@@ -27,7 +27,15 @@ export type Slot = {
 export type SlotParty = { slot_id: string; player_id: string; status: PartyStatus };
 export type Request = {
   id: string; coach_id: string; player_id: string; day: string; start_time: string; kind: 'private' | 'group';
-  guests: string[]; status: 'open' | 'accepted' | 'declined'; created_at: string;
+  guests: string[]; status: 'open' | 'accepted' | 'declined' | 'cancelled'; created_at: string;
+  slot_id: string | null;                       // the offered slot this request is for; null for an off-day request
+  seats: number;                                // group: how many players in total (2 or 3)
+  decline_reason: 'filled' | 'coach' | null;
+};
+export type NotifKind = 'confirmed' | 'filled' | 'invite' | 'invite_answer' | 'cancelled' | 'group_joined' | 'group_confirmed' | 'declined';
+export type Notification = {
+  id: string; player_id: string; kind: NotifKind; text: string; ref_kind: 'request' | 'slot' | null; ref_id: string | null;
+  read_at: string | null; created_at: string;
 };
 export type RequestParty = { request_id: string; player_id: string; status: PartyStatus };
 export type Mood = 'great' | 'good' | 'tough';
@@ -67,4 +75,5 @@ export type Data = {
   assessments: Assessment[];
   asks: Ask[];
   dayCounts: Record<string, number>; // open requests per day (all players, counts only)
+  notifications: Notification[];     // player: own, newest first. coach: empty
 };

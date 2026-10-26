@@ -136,11 +136,4 @@ function PlayerSettings() {
   );
 }
 
-// people from my groups who allow invites (names + photos only)
-export const matesOf = (d: Data) => {
-  const me = d.me!.id;
-  const myGroups = d.members.filter((m) => m.player_id === me).map((m) => m.group_id);
-  const ids = [...new Set(d.members.filter((m) => myGroups.includes(m.group_id) && m.player_id !== me).map((m) => m.player_id))];
-  return d.cards.filter((c) => ids.includes(c.id) && c.allow_invites).sort((a, b) => a.name.localeCompare(b.name));
-};
 export const PersonChip = ({ d, pid }: { d: Data; pid: string }) => <><Avatar name={nameOf(d, pid)} path={photoOf(d, pid)} />{nameOf(d, pid)}</>;

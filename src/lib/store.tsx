@@ -46,7 +46,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
   const cid = coach.id, today = todayIn(coach.timezone || 'Europe/Zurich'), since = addDays(today, -28);
   const q = <T,>(table: string, cols = '*') => must<T[]>(supabase.from(table).select(cols).eq('coach_id', cid));
   const [players, cards, history, groups, members, skills, options, workDays, releases, slots, slotParty, requests, reqParty,
-    reviews, reviewPrivate, assessments, asks, counts] = await Promise.all([
+    reviews, reviewPrivate, assessments, asks, counts, notifications] = await Promise.all([
     role === 'coach' ? q<Player>('players') : Promise.resolve([me!]),
     q<Data['cards'][number]>('player_cards'),
     q<Data['history'][number]>('level_history'),
@@ -65,6 +65,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
     q<Data['assessments'][number]>('assessments'),
     q<Data['asks'][number]>('asks'),
     must<{ day: string; n: number }[]>(supabase.rpc('day_request_counts', { p_from: today, p_to: addDays(today, 21) })),
+    role === 'player' ? must<Data['notifications']>(supabase.from('notifications').select('*').eq('player_id', me!.id).order('created_at', { ascending: false }).limit(50)) : Promise.resolve([]),
   ]);
   const num = (v: unknown) => Number(v);
   return {
@@ -76,6 +77,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
       workDays: workDays.map((w) => w.day), releases, slots, slotParty, requests, reqParty, reviews, reviewPrivate,
       assessments: assessments.map((a) => ({ ...a, level: num(a.level) })), asks,
       dayCounts: Object.fromEntries(counts.map((c) => [c.day, c.n])),
+      notifications,
     },
   };
 }

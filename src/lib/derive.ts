@@ -60,11 +60,35 @@ export function partyText(d: Data, party: { player_id: string; status: PartyStat
 export function slotLabel(d: Data, s: Slot) {
   if (s.kind === 'group') return groupName(d, s.group_id) || 'Group session';
   if (s.status === 'booked') {
-    const n = partySize(slotParty(d, s.id), s.guests);
-    return first(nameOf(d, s.booked_by)) + (n ? ` +${n}` : '') + (s.request_id ? ' · request' : '');
+    const seats = seatsOfSlot(d, s), n = partySize(slotParty(d, s.id), s.guests);
+    return first(nameOf(d, s.booked_by)) + (seats ? ` · ${seats.taken} of ${seats.of}` : n ? ` +${n}` : '');
   }
   if (s.status === 'draft') return 'Draft · not released';
-  return inPriority(d, s) ? 'Open · players first' : 'Open';
+  const rq = requestsOnSlot(d, s.id).length;
+  if (rq) return `${rq} request${rq === 1 ? '' : 's'}`;
+  return inPriority(d, s) ? 'Offered · players first' : 'Offered';
+}
+
+// ---------- requests ----------
+// players I may invite: everyone of my coach who allows invites (names + photos only)
+export const matesOf = (d: Data) => d.cards.filter((c) => c.id !== d.me?.id && c.allow_invites).sort((a, b) => a.name.localeCompare(b.name));
+export const inRequest = (d: Data, r: Request, pid: string) => r.player_id === pid || reqParty(d, r.id).some((p) => p.player_id === pid);
+// my open request for an offered slot, as requester or invitee
+export const myRequestFor = (d: Data, slotId: string, pid: string) =>
+  d.requests.find((r) => r.slot_id === slotId && r.status === 'open' && (r.player_id === pid || reqParty(d, r.id).some((p) => p.player_id === pid && p.status !== 'declined')));
+export const requestsOnSlot = (d: Data, slotId: string) => d.requests.filter((r) => r.slot_id === slotId && r.status === 'open').sort((a, b) => a.created_at.localeCompare(b.created_at));
+// seats taken on a group request: requester + invited or joined party + guests (same rule as the database)
+export const seatsTaken = (d: Data, r: Request) => 1 + reqParty(d, r.id).filter((p) => p.status !== 'declined').length + r.guests.length;
+// open group requests of my coach that I'm not in and that still have a free seat
+export const openGroupRequests = (d: Data, pid: string, nowKey: string) =>
+  d.requests.filter((r) => r.status === 'open' && r.kind === 'group' && slotKey(r) > nowKey && !inRequest(d, r, pid) && seatsTaken(d, r) < r.seats)
+    .sort((a, b) => slotKey(a).localeCompare(slotKey(b)));
+export const unreadCount = (d: Data) => d.notifications.filter((n) => !n.read_at).length;
+// "2 of 3" for a booked slot that came from a group request
+export function seatsOfSlot(d: Data, s: Slot): { taken: number; of: number } | null {
+  const r = s.request_id ? d.requests.find((x) => x.id === s.request_id) : undefined;
+  if (!r || r.kind !== 'group') return null;
+  return { taken: 1 + slotParty(d, s.id).filter((p) => p.status === 'joined').length + s.guests.length, of: r.seats };
 }
 export const mineSlot = (d: Data, s: Slot, pid: string) =>
   s.booked_by === pid || slotParty(d, s.id).some((p) => p.player_id === pid && p.status === 'joined') ||
@@ -73,7 +97,7 @@ export const upcomingFor = (d: Data, pid: string, nowKey: string) =>
   d.slots.filter((s) => s.status === 'booked' && slotKey(s) > nowKey && mineSlot(d, s, pid)).sort((a, b) => slotKey(a).localeCompare(slotKey(b)));
 
 // Client-side copy of the database limits, so players see "Limit reached" before tapping.
-// The database enforces the same rules in book_slot / request_session / respond_invite.
+// The database enforces the same rules in request_session / join_group_request / respond_invite.
 function countFor(d: Data, pid: string, from: string, to: string) {
   const inR = (day: string) => day >= from && day <= to;
   const slots = d.slots.filter((s) => s.kind === 'private' && s.status === 'booked' && inR(s.day) &&
