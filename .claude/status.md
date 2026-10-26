@@ -1,13 +1,12 @@
-**Standing:** Live at https://bandeja-nine.vercel.app, auto-deploys from GitHub main. Admin role added (migration 0002).
+**Standing:** Live at https://bandeja-nine.vercel.app. Booking is request-then-confirm (migration 0003 applied). Admin role for Amin (0002).
 
 **Done recently:**
-- 0002_admins.sql: coach_admins table, helpers include admins, Coach/Player switch in the top bar. Tested on local Postgres, pushed to Supabase.
-- Amin's Gmail registered as admin + player under Hassan (links on email confirmation).
-- Supabase diagnosis: SMTP sender must be the Gmail account; Site URL was still localhost.
+- 0003_requests.sql: players request offered slots or off-day times, coach confirms one per slot, losers notified; open group sessions (join / coach assigns, 3 players max); in-app notifications; everyone can invite anyone who allows invites.
+- Reviewed by a fresh agent; deadlock and cancel-overwrite races fixed; leave_request added. Tests: supabase/tests/*.sql on postgres:16 Docker.
 
 **Next:**
-- Amin confirms the Supabase fixes, signs up with Gmail, tests both views.
-- Hassan signs up with his Yahoo email.
+- Smoke test on the phone with the Coach/Player switch: offer a slot, request it, confirm, see the Updates panel.
+- Notification delivery (email/push) is future work, noted in README.
 
 **Blocked / needs the user:**
-- Supabase dashboard: SMTP sender email → elbassiouniamin2@gmail.com; Site URL → https://bandeja-nine.vercel.app.
+- Hassan still has to sign up with hassouniko259@yahoo.com.
