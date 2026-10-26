@@ -24,7 +24,7 @@ reset role;
 -- Lena (player)
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 select 'lena sees players' t, count(*) from players;                 -- 1 (herself)
-select 'lena sees cards' t, string_agg(name, ',' order by name) from player_cards;   -- Lena, Marco
+select 'lena sees cards' t, string_agg(name, ',' order by name) from player_cards;   -- everyone who allows invites (0003)
 select 'lena sees review' t, count(*) from reviews;                  -- 1
 select 'lena sees private' t, count(*) from review_private;          -- 0
 select 'lena open slots' t, count(*) from slots;                     -- 3
@@ -35,11 +35,16 @@ select id as sofia from player_cards where name='Sofia K' \gset
 select id as s1 from slots where start_time='17:30' \gset
 select id as s2 from slots where start_time='19:00' and day=current_date+3 \gset
 select id as s3 from slots where day=current_date+4 \gset
-select public.book_slot(:'s1', array[(select id from player_cards where name='Sofia K')]::uuid[]); -- error: not a mate (Sofia not visible -> null)
-select public.book_slot(:'s1', array[:'marco']::uuid[], '{Tom}');     -- ok
-select public.book_slot(:'s1');                                       -- error: booked
-select public.book_slot(:'s2');                                       -- ok (2nd that day, max_day 2)
-select public.book_slot(:'s3');                                       -- ok? week count = 3 -> error if max_week 3 reached? booked 2, so ok
+-- booking is request-then-accept now (0003): Lena requests three offered slots, the coach confirms them
+select public.request_session(:'coach_id', null, null, 'group', array[:'marco']::uuid[], '{Tom}', :'s1', 3) as rq1 \gset
+select public.request_session(:'coach_id', null, null, 'private', '{}', '{}', :'s1', 1);   -- error: already requested
+select public.request_session(:'coach_id', null, null, 'private', '{}', '{}', :'s2', 1) as rq2 \gset
+select public.request_session(:'coach_id', null, null, 'private', '{}', '{}', :'s3', 1) as rq3 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select 'coach accepted' t, public.accept_requests(array[:'rq1', :'rq2', :'rq3']::uuid[]);   -- 3
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 select 'lena week count' t, public.count_sessions((select id from players where user_id=auth.uid()), current_date, current_date+14);
 select public.request_session(:'coach_id', current_date+5,'18:00');                -- error: week full (3) if same week; else ok
 reset role;
@@ -48,7 +53,7 @@ reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b2';
 select 'marco sees slots' t, count(*) from slots;            -- open (0 left?) + s1 invited
 select 'marco party rows' t, count(*) from slot_party;       -- 1
-select 'marco cards' t, string_agg(name, ',' order by name) from player_cards;  -- Lena, Marco
+select 'marco cards' t, string_agg(name, ',' order by name) from player_cards;  -- everyone who allows invites (0003)
 select public.respond_invite('slot', :'s1', true);
 select 'marco sees lena private review?' t, count(*) from reviews;  -- 0
 select public.release_slots((select id from coaches));          -- error not allowed
