@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Request, Release, Slot } from '../lib/types';
 import { addDays, D, first, fmt, fmtDT, hm, short, TIMES, WD, WDL } from '../lib/util';
-import { inRequest, isWork, nameOf, offState, partyText, photoOf, reqParty, reqsOn, requestsOnSlot, seatsTaken, slotLabel, slotsOn } from '../lib/derive';
+import { inRequest, isWork, nameOf, offState, peopleText, photoOf, reqsOn, requestsOnSlot, seatsTaken, slotLabel, slotsOn } from '../lib/derive';
 import { Avatar, Sheet, SheetHead } from '../ui/kit';
 
 const baseMonday = (today: string) => { const wd = D(today).getDay(); return addDays(today, wd === 0 ? 1 : 1 - wd); };
@@ -59,11 +59,14 @@ function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boole
   const reqRow = (r: Request, can: boolean) => {
     const t = seatsTaken(d, r), grp = r.kind === 'group';
     return (
-      <div className="rq" key={r.id}>
-        <span className="trunc"><span className="num">{hm(r.start_time)}</span> {first(nameOf(d, r.player_id))}{grp ? ` · ${t} of ${r.seats}` : ''}</span>
-        <span className="acts">{can && <button className="mini ok" aria-label={'Accept ' + nameOf(d, r.player_id)} onClick={() => accept([r.id])}>✓</button>}
-          {grp && t < r.seats && <button className="mini" aria-label={'Add a player to ' + nameOf(d, r.player_id) + "'s session"} onClick={() => setAssign(r)}>+</button>}
-          <button className="mini" aria-label={'Decline ' + nameOf(d, r.player_id)} onClick={() => decline(r)}>×</button></span>
+      <div className="rqb" key={r.id}>
+        <div className="rq">
+          <span className="trunc"><span className="num">{hm(r.start_time)}</span> {first(nameOf(d, r.player_id))}{grp ? ` · Group of ${r.seats}` : ''}</span>
+          <span className="acts">{can && <button className="mini ok" aria-label={'Accept ' + nameOf(d, r.player_id)} onClick={() => accept([r.id])}>✓</button>}
+            {grp && t < r.seats && <button className="mini" aria-label={'Add a player to ' + nameOf(d, r.player_id) + "'s session"} onClick={() => setAssign(r)}>+</button>}
+            <button className="mini" aria-label={'Decline ' + nameOf(d, r.player_id)} onClick={() => decline(r)}>×</button></span>
+        </div>
+        {grp && <div className="muted">{peopleText(d, r)}</div>}
       </div>
     );
   };
@@ -85,11 +88,10 @@ function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boole
         {rs.length > 0 && !past && (work ? (
           <div className="dreq"><span className="eyebrow">Requests</span>{rs.map((r) => reqRow(r, true))}</div>
         ) : (
-          <div className="dreq"><span className="eyebrow">Off-day requests · {o.n} of {o.min}</span>
-            <div className={'meter' + (o.ready ? ' full' : '')}><i style={{ width: Math.min(100, (o.n / o.min) * 100) + '%' }} /></div>
+          <div className="dreq"><span className="eyebrow">Requests</span>
             {rs.map((r) => reqRow(r, o.ready))}
             {o.ready ? <button className="btn sm light" onClick={() => accept(rs.map((r) => r.id))}>Accept all {o.n}</button>
-              : <span className="muted">{o.min - o.n} more needed · lapses {short(o.lapse)}</span>}
+              : <span className="muted">Off day: you can accept once {o.min} are requested ({o.n} so far, until {short(o.lapse)}).</span>}
           </div>
         ))}
       </div>
@@ -111,10 +113,10 @@ function SlotRequestsSheet({ slot, onClose }: { slot: Slot; onClose: () => void 
     <Sheet onClose={onClose} labelledBy="sr-h">
       <SheetHead id="sr-h" eyebrow="Requests" title={`${fmt(slot.day)}, ${hm(slot.start_time)}`} onClose={onClose} />
       {rq.length === 0 && <p className="empty">No requests yet.</p>}
-      {rq.map((r) => { const t = seatsTaken(d, r), pt = partyText(d, reqParty(d, r.id), r.guests); return (
+      {rq.map((r) => { const t = seatsTaken(d, r); return (
         <div className="req" key={r.id}><Avatar name={nameOf(d, r.player_id)} path={photoOf(d, r.player_id)} />
-          <div className="body"><b>{nameOf(d, r.player_id)}</b> <span className="muted">· {r.kind === 'group' ? `Group · ${t} of ${r.seats}` : 'Private'}</span>
-            {pt && <div className="party">{pt}</div>}
+          <div className="body"><b>{nameOf(d, r.player_id)}</b> <span className="muted">· {r.kind === 'group' ? `Group of ${r.seats}` : 'Private'}</span>
+            {r.kind === 'group' && <div className="party">{peopleText(d, r)}</div>}
             <div className="acts"><button className="btn sm primary" onClick={() => accept(r)}>Confirm</button>
               {r.kind === 'group' && t < r.seats && <button className="btn sm" onClick={() => setAssign(r)}>Add player</button>}
               <button className="btn sm" onClick={() => decline(r)}>Decline</button></div>
@@ -143,10 +145,11 @@ function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
   const taken = slotsOn(d, day).map((s) => hm(s.start_time));
   const [time, setTime] = useState(TIMES.find((t) => t >= '17:00' && !taken.includes(t)) || '17:00');
   const [kind, setKind] = useState('private');
+  const [len, setLen] = useState(String(d.coach.slot_len));
   async function save() {
     const priv = kind === 'private';
     const ok = await run(async () => {
-      const a = await supabase.from('slots').insert({ coach_id: d.coach.id, day, start_time: time, duration: d.coach.slot_len, kind: priv ? 'private' : 'group', group_id: priv ? null : kind, status: priv ? 'draft' : 'booked' });
+      const a = await supabase.from('slots').insert({ coach_id: d.coach.id, day, start_time: time, duration: Number(len), kind: priv ? 'private' : 'group', group_id: priv ? null : kind, status: priv ? 'draft' : 'booked' });
       if (a.error) return a;
       return supabase.from('work_days').upsert({ coach_id: d.coach.id, day }, { onConflict: 'coach_id,day', ignoreDuplicates: true });
     }, priv ? "Draft slot added. Release it when you're ready." : 'Group session added');
@@ -155,6 +158,7 @@ function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
   return (
     <div className="dadd">
       <select aria-label="Start time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => <option key={t} disabled={taken.includes(t)}>{t}</option>)}</select>
+      <select aria-label="Length" value={len} onChange={(e) => setLen(e.target.value)}>{['60', '90', '120'].map((v) => <option key={v} value={v}>{v} min</option>)}</select>
       <select aria-label="Session type" value={kind} onChange={(e) => setKind(e.target.value)}>
         <option value="private">Private · players can request it</option>
         {d.groups.map((g) => <option key={g.id} value={g.id}>Group · {g.name}</option>)}

@@ -15,7 +15,7 @@ function PartyPicker({ value, onChange }: { value: Party; onChange: (v: Party) =
   const full = () => { toast('A session is you and up to 2 others. The coach plays too.'); };
   const addGuest = () => { const g = guest.trim(); if (!g) return; if (n >= 2) { full(); return; } onChange({ ...value, guests: [...value.guests, g] }); setGuest(''); setOpen(false); };
   return (
-    <div className="field"><span className="lbl">Who else is playing? <span className="help">Up to 2 others ({n}/2). The coach plays too. Players get an invite to confirm.</span></span>
+    <div className="field"><span className="lbl">Who else is playing? <span className="help">Up to 2 others. The coach plays too. Players you pick get an invite.</span></span>
       <div className="pick">
         {ms.map((m) => <button key={m.id} type="button" aria-pressed={value.party.includes(m.id)} onClick={() => {
           if (value.party.includes(m.id)) onChange({ ...value, party: value.party.filter((x) => x !== m.id) });
@@ -32,14 +32,15 @@ function PartyPicker({ value, onChange }: { value: Party; onChange: (v: Party) =
   );
 }
 
-type Seats = '2' | '3';
-// how many players the group session should have in total; options below what's already picked are disabled
-function SeatsPick({ value, onChange, min }: { value: Seats; onChange: (v: Seats) => void; min: number }) {
+// Seats on a group request: the people picked, or 3 when the host wants the coach or other players to fill the rest.
+const seatsFor = (party: Party, open: boolean) => open ? 3 : 1 + party.party.length + party.guests.length;
+function OpenPick({ value, onChange, n }: { value: boolean; onChange: (v: boolean) => void; n: number }) {
+  const { d } = useApp();
+  if (n >= 2) return null;
   return (
-    <div className="field"><span className="lbl">How many players? <span className="help">Including you. Free seats can be joined by other players or filled by the coach.</span></span>
-      <div className="pick">
-        {(['2', '3'] as Seats[]).map((v) => <button key={v} type="button" aria-pressed={value === v} disabled={Number(v) < min} onClick={() => onChange(v)}>{v} of us</button>)}
-      </div>
+    <div className="field"><span className="lbl">Still room for {2 - n === 1 ? 'one more' : 'two more'}</span>
+      <Pick options={[['no', 'Just us'], ['yes', 'Anyone can join']]} value={value ? 'yes' : 'no'} onChange={(v) => onChange(v === 'yes')} />
+      {value && <span className="muted" style={{ fontSize: 13 }}>Other players can join, or {first(d.coach.name)} can add someone.</span>}
     </div>
   );
 }
@@ -49,13 +50,13 @@ function RequestSheet({ slot, onClose }: { slot: Slot; onClose: () => void }) {
   const { d, run } = useApp();
   const [kind, setKind] = useState<'solo' | 'others'>('solo');
   const [party, setParty] = useState<Party>({ party: [], guests: [] });
-  const [seats, setSeats] = useState<Seats>('2');
-  const minSeats = 1 + party.party.length + party.guests.length;
+  const [openTo, setOpenTo] = useState(false);
+  const n = party.party.length + party.guests.length;
   const confirm = async () => {
     const grp = kind === 'others';
     const ok = await run(() => supabase.rpc('request_session', {
       p_coach: d.coach.id, p_day: null, p_time: null, p_kind: grp ? 'group' : 'private',
-      p_party: grp ? party.party : [], p_guests: grp ? party.guests : [], p_slot: slot.id, p_seats: grp ? Math.max(Number(seats), minSeats) : 1,
+      p_party: grp ? party.party : [], p_guests: grp ? party.guests : [], p_slot: slot.id, p_seats: grp ? seatsFor(party, openTo) : 1,
     }), `Requested ${fmt(slot.day)}, ${hm(slot.start_time)}. ${first(d.coach.name)} confirms it.`);
     if (ok) onClose();
   };
@@ -64,7 +65,7 @@ function RequestSheet({ slot, onClose }: { slot: Slot; onClose: () => void }) {
       <SheetHead id="rq-h" eyebrow="Request a session" title={`${fmt(slot.day)}, ${hm(slot.start_time)}`} onClose={onClose} />
       <p className="muted" style={{ margin: 0 }}>{slot.duration} min with {first(d.coach.name)}. They confirm every request.</p>
       <div className="field"><span className="lbl">Who's playing?</span><Pick options={[['solo', 'Just me'], ['others', 'Me and others']]} value={kind} onChange={(v) => setKind(v)} /></div>
-      {kind === 'others' && <><PartyPicker value={party} onChange={setParty} /><SeatsPick value={seats} onChange={setSeats} min={minSeats} /></>}
+      {kind === 'others' && <><PartyPicker value={party} onChange={setParty} /><OpenPick value={openTo} onChange={setOpenTo} n={n} /></>}
       <div className="sheet-foot"><div className="r"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={confirm}>Send request</button></div></div>
     </Sheet>
   );
@@ -187,8 +188,8 @@ function RequestForm() {
   const [time, setTime] = useState('18:00');
   const [kind, setKind] = useState<'private' | 'group'>('private');
   const [party, setParty] = useState<Party>({ party: [], guests: [] });
-  const [seats, setSeats] = useState<Seats>('2');
-  const minSeats = 1 + party.party.length + party.guests.length;
+  const [openTo, setOpenTo] = useState(false);
+  const n = party.party.length + party.guests.length;
   const days = [...Array(14)].map((_, k) => addDays(today, k + 1));
   const hit = day ? limitHit(d, me, day) : null;
   let info: JSX.Element | null = null;
@@ -205,8 +206,8 @@ function RequestForm() {
     if (!day) return;
     const o = offState(d, day), dn = WDL[D(day).getDay()];
     const msg = isWork(d, day) ? 'Request sent to your coach' : o.n + 1 >= o.min ? `Request sent. ${dn} now has enough requests.` : `Request sent. ${o.min - o.n - 1} more needed for ${dn}.`;
-    const ok = await run(() => supabase.rpc('request_session', { p_coach: d.coach.id, p_day: day, p_time: time, p_kind: kind, p_party: kind === 'group' ? party.party : [], p_guests: kind === 'group' ? party.guests : [], p_slot: null, p_seats: kind === 'group' ? Math.max(Number(seats), minSeats) : 1 }), msg);
-    if (ok) { setDay(null); setParty({ party: [], guests: [] }); }
+    const ok = await run(() => supabase.rpc('request_session', { p_coach: d.coach.id, p_day: day, p_time: time, p_kind: kind, p_party: kind === 'group' ? party.party : [], p_guests: kind === 'group' ? party.guests : [], p_slot: null, p_seats: kind === 'group' ? seatsFor(party, openTo) : 1 }), msg);
+    if (ok) { setDay(null); setParty({ party: [], guests: [] }); setOpenTo(false); }
   };
   return (
     <div className="tp">
@@ -218,7 +219,7 @@ function RequestForm() {
         <div className="field"><label htmlFor="r-time">Start time</label><select id="r-time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select></div>
         <div className="field"><span className="lbl">Type</span><Pick options={[['private', 'Private'], ['group', 'Group']]} value={kind} onChange={(v) => { setKind(v); if (v === 'private') setParty({ party: [], guests: [] }); }} /></div>
       </div>
-      {kind === 'group' && <><PartyPicker value={party} onChange={setParty} /><SeatsPick value={seats} onChange={setSeats} min={minSeats} /></>}
+      {kind === 'group' && <><PartyPicker value={party} onChange={setParty} /><OpenPick value={openTo} onChange={setOpenTo} n={n} /></>}
       {info}
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="btn primary" disabled={!day || !!hit} onClick={send}>Send request</button></div>
     </div>

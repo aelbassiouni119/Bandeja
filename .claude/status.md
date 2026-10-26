@@ -1,12 +1,8 @@
-**Standing:** Live at https://bandeja-nine.vercel.app. Booking is request-then-confirm (migration 0003 applied). Admin role for Amin (0002).
-
-**Done recently:**
-- 0003_requests.sql: players request offered slots or off-day times, coach confirms one per slot, losers notified; open group sessions (join / coach assigns, 3 players max); in-app notifications; everyone can invite anyone who allows invites.
-- Reviewed by a fresh agent; deadlock and cancel-overwrite races fixed; leave_request added. Tests: supabase/tests/*.sql on postgres:16 Docker.
-
-**Next:**
-- Smoke test on the phone with the Coach/Player switch: offer a slot, request it, confirm, see the Updates panel.
-- Notification delivery (email/push) is future work, noted in README.
-
-**Blocked / needs the user:**
-- Hassan still has to sign up with hassouniko259@yahoo.com.
+# Bandeja status
+- **Standing:** Request-based booking live; first round of Hassan's test feedback fixed (slot length picker, 30 s auto-refresh, badge for every request, party-based group picker, plain people list for the coach).
+- **Done recently:**
+  - Coach picks 60/90/120 min when adding a slot (default from Settings).
+  - App reloads every 30 s while open; coach badge counts all open upcoming requests.
+  - Group request: pick people, optional "Anyone can join"; coach sees "Amin (made it) · Lena (invited) · Marco (confirmed)".
+- **Next:** Hassan re-tests; notification delivery (email/push) still open.
+- **Blocked / needs the user:** run in the Supabase SQL editor to fix his existing slots: `update coaches set slot_len = 60; update slots set duration = 60 where status in ('draft','open') and day >= current_date;`

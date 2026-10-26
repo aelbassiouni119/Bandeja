@@ -304,6 +304,7 @@ details.guide p{margin:10px 0 0;color:var(--muted);font-size:13.5px}
 .meter{height:4px;border-radius:2px;background:var(--line);overflow:hidden}
 .meter i{display:block;height:100%;background:var(--accent)}
 .meter.full i{background:var(--fg)}
+.rqb{display:flex;flex-direction:column;gap:2px}
 .rq{display:flex;justify-content:space-between;gap:6px;align-items:center;min-width:0}
 .rq .acts{display:flex;gap:4px;flex:none}
 .mini{border:1px solid var(--line);background:var(--bg);border-radius:5px;font-size:12px;padding:1px 7px;line-height:1.5}

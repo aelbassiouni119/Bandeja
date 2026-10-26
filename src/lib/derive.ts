@@ -57,6 +57,15 @@ export function partyText(d: Data, party: { player_id: string; status: PartyStat
   ];
   return bits.length ? 'With ' + bits.join(', ') : '';
 }
+// Who is in a group request, for the coach: host, then each invitee with their answer, then guests.
+export function peopleText(d: Data, r: Request) {
+  const bits = [first(nameOf(d, r.player_id)) + ' (made it)',
+    ...reqParty(d, r.id).map((m) => first(nameOf(d, m.player_id)) + (m.status === 'joined' ? ' (confirmed)' : m.status === 'declined' ? ' (declined)' : ' (invited)')),
+    ...r.guests.map((g) => g + ' (guest)')];
+  const free = r.seats - seatsTaken(d, r);
+  if (free > 0) bits.push(free === 1 ? '1 open seat' : `${free} open seats`);
+  return bits.join(' · ');
+}
 export function slotLabel(d: Data, s: Slot) {
   if (s.kind === 'group') return groupName(d, s.group_id) || 'Group session';
   if (s.status === 'booked') {

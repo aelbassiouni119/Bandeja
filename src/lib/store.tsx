@@ -105,10 +105,13 @@ export function DataProvider({ initial, uid, view, setView, children }: { initia
       await reload(); if (ok) toast(ok); return true;
     } catch (e) { toast(errMsg(e)); return false; }
   }, [reload, toast]);
-  // refresh when the app comes back to the foreground (common on phones)
+  // refresh when the app comes back to the foreground (common on phones) and every 30 s while it is open,
+  // so new requests and notifications show up without a manual reload
   useEffect(() => {
     const on = () => { if (document.visibilityState === 'visible') reload(); };
-    document.addEventListener('visibilitychange', on); return () => document.removeEventListener('visibilitychange', on);
+    document.addEventListener('visibilitychange', on);
+    const t = window.setInterval(() => { if (document.visibilityState === 'visible') reload(); }, 30_000);
+    return () => { document.removeEventListener('visibilitychange', on); clearInterval(t); };
   }, [reload]);
 
   return (

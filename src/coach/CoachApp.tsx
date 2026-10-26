@@ -2,7 +2,7 @@ import { createContext, useContext, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useApp } from '../lib/store';
 import { first, fmt, hm } from '../lib/util';
-import { groupName, nameOf, openAsks, pendingReviews, reqsOn, isWork, offState } from '../lib/derive';
+import { groupName, nameOf, openAsks, pendingReviews } from '../lib/derive';
 import { Shell } from '../ui/Shell';
 import { ReviewFlow, type ReviewQueue } from './ReviewFlow';
 import { LevelTest } from './LevelTest';
@@ -44,8 +44,7 @@ export function CoachApp() {
   const { d, today } = useApp();
   const [queue, setQueue] = useState<{ q: ReviewQueue; done?: () => void } | null>(null);
   const [test, setTest] = useState<{ pid: string; fromAdd?: boolean } | null>(null);
-  const ready = [...new Set(d.requests.filter((r) => r.status === 'open' && r.day >= today).map((r) => r.day))]
-    .reduce((t, day) => t + (isWork(d, day) || offState(d, day).ready ? reqsOn(d, day).length : 0), 0);
+  const ready = d.requests.filter((r) => r.status === 'open' && r.day >= today).length;
   const ui: CoachUI = { review: (q, done) => setQueue({ q, done }), test: (pid, fromAdd) => setTest({ pid, fromAdd }) };
   return (
     <UICtx.Provider value={ui}>
