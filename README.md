@@ -35,6 +35,13 @@ This creates the coach with Hassan's level test and a short starter list of revi
    - `VITE_SUPABASE_ANON_KEY` = the anon key from Supabase → Project Settings → API
 3. Deploy. Every push to `main` redeploys.
 
+### 5. (Optional) an admin login for testing
+A second login that can act as the coach, without the coach's password. In the SQL Editor:
+```sql
+select public.add_coach_admin('hassouniko259@yahoo.com', 'you@example.com');
+```
+If the coach also adds that same email as a player, the app shows a **Coach / Player** switch in the top bar so you can test both sides from one account.
+
 ## Adding players
 Coach → Players → **Add player** (name + email). The app gives you an invite message to send by WhatsApp. The player opens the link, taps **Create an account** with that exact email, confirms it, and lands in their account. If they signed up before you added them, they're linked as soon as you add them.
 
@@ -50,11 +57,13 @@ npm run dev
 ```
 
 ## How it's built
+- `supabase/migrations/0002_admins.sql` — `coach_admins`: extra logins that act as a coach (see step 5).
 - `supabase/migrations/0001_init.sql` — tables, row level security, booking functions (`book_slot`, `request_session`, `respond_invite`, `accept_requests`, `release_slots`), account linking, photo storage rules.
   - Booking limits, party size and the off-day rule are enforced in the database, not just in the screens.
   - Coach-only notes live in `review_private`, which players can never read.
   - Players see other players only as name + photo through the `player_cards` view, and only group mates or people in a shared session.
-- `supabase/tests/` — stubs and a behaviour test to run the migration on plain Postgres.
+- `supabase/tests/` — stubs and behaviour tests, run on plain Postgres (e.g. a `postgres:16` Docker container):
+  `psql < supabase_stubs.sql`, then each migration in order, then `rls_test.sql` and `admins_test.sql` on a fresh database each. The expected results are in the comments.
 - `src/lib/store.tsx` — loads everything the signed-in person may see; `src/lib/derive.ts` combines it.
 - `src/coach/*`, `src/player/*` — the two sides of the app. `src/styles.css` — design tokens, dark and light themes.
 

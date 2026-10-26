@@ -42,8 +42,11 @@ export type Assessment = {
 };
 export type Ask = { id: string; player_id: string; text: string; status: 'open' | 'planned'; created_at: string };
 
+export type View = 'coach' | 'player';
+
 export type Data = {
-  role: 'coach' | 'player';
+  role: View;
+  canSwitch: boolean;        // true when this login is a coach (or admin) AND a player of the same coach
   coach: Coach;
   me: Player | null;          // the signed-in player (player role only)
   players: Player[];          // coach: all players; player: just themselves

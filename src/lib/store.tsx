@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { supabase } from './supabase';
-import type { Data, Coach, Player } from './types';
+import type { Data, Coach, Player, View } from './types';
 import { addDays, errMsg, nowKeyIn, todayIn } from './util';
 
 type Ctx = {
@@ -11,6 +11,8 @@ type Ctx = {
   toast: (msg: string) => void;
   /** run a write, toast the error if it fails, reload on success */
   run: (fn: () => PromiseLike<{ error: unknown } | unknown>, ok?: string) => Promise<boolean>;
+  /** switch between the coach and player side (only when d.canSwitch) */
+  setView: (v: View) => void;
 };
 const DataCtx = createContext<Ctx | null>(null);
 export const useApp = () => { const c = useContext(DataCtx); if (!c) throw new Error('no data'); return c; };
@@ -23,14 +25,21 @@ async function must<T>(p: PromiseLike<{ data: unknown; error: unknown }>): Promi
 
 export type LoadResult = { kind: 'ok'; data: Data } | { kind: 'none' };
 
-export async function loadData(uid: string): Promise<LoadResult> {
-  const coachRows = await must<Coach[]>(supabase.from('coaches').select('*').eq('user_id', uid));
-  let role: 'coach' | 'player'; let coach: Coach; let me: Player | null = null;
-  if (coachRows.length) { role = 'coach'; coach = coachRows[0]; }
+// `view` is the preferred side when the login can act as both (coach or admin, and player of the same coach).
+export async function loadData(uid: string, view: View = 'coach'): Promise<LoadResult> {
+  // coaches I own or administer (see my_coach_ids in the migration), and player rows linked to me
+  const [coachIds, mine] = await Promise.all([
+    must<string[]>(supabase.rpc('my_coach_ids')),
+    must<Player[]>(supabase.from('players').select('*').eq('user_id', uid)),
+  ]);
+  const coachRows = coachIds.length ? await must<Coach[]>(supabase.from('coaches').select('*').in('id', coachIds)) : [];
+  const asPlayer = coachRows.length ? mine.find((p) => p.coach_id === coachRows[0].id) : mine[0];
+  const canSwitch = coachRows.length > 0 && !!asPlayer;
+  let role: View; let coach: Coach; let me: Player | null = null;
+  if (coachRows.length && !(canSwitch && view === 'player')) { role = 'coach'; coach = coachRows[0]; }
   else {
-    const mine = await must<Player[]>(supabase.from('players').select('*').eq('user_id', uid));
     if (!mine.length) return { kind: 'none' };
-    me = mine[0]; role = 'player';
+    me = asPlayer || mine[0]; role = 'player';
     const c = await must<Coach[]>(supabase.from('coaches').select('*').eq('id', me.coach_id));
     coach = c[0];
   }
@@ -61,7 +70,7 @@ export async function loadData(uid: string): Promise<LoadResult> {
   return {
     kind: 'ok',
     data: {
-      role, coach: { ...coach, band_step: num(coach.band_step) }, me: me ? { ...me, level: num(me.level) } : null,
+      role, canSwitch, coach: { ...coach, band_step: num(coach.band_step) }, me: me ? { ...me, level: num(me.level) } : null,
       players: players.map((p) => ({ ...p, level: num(p.level) })), cards,
       history: history.map((h) => ({ ...h, level: num(h.level) })), groups, members, skills, options,
       workDays: workDays.map((w) => w.day), releases, slots, slotParty, requests, reqParty, reviews, reviewPrivate,
@@ -71,7 +80,7 @@ export async function loadData(uid: string): Promise<LoadResult> {
   };
 }
 
-export function DataProvider({ initial, uid, children }: { initial: Data; uid: string; children: ReactNode }) {
+export function DataProvider({ initial, uid, view, setView, children }: { initial: Data; uid: string; view: View; setView: (v: View) => void; children: ReactNode }) {
   const [d, setD] = useState(initial);
   const [msg, setMsg] = useState<string | null>(null);
   const timer = useRef<number>();
@@ -85,8 +94,8 @@ export function DataProvider({ initial, uid, children }: { initial: Data; uid: s
     setMsg(m); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setMsg(null), 2800);
   }, []);
   const reload = useCallback(async () => {
-    try { const r = await loadData(uid); if (r.kind === 'ok') setD(r.data); } catch (e) { toast(errMsg(e)); }
-  }, [uid, toast]);
+    try { const r = await loadData(uid, view); if (r.kind === 'ok') setD(r.data); } catch (e) { toast(errMsg(e)); }
+  }, [uid, view, toast]);
   const run = useCallback<Ctx['run']>(async (fn, ok) => {
     try {
       const r = (await fn()) as { error?: unknown } | undefined;
@@ -101,7 +110,7 @@ export function DataProvider({ initial, uid, children }: { initial: Data; uid: s
   }, [reload]);
 
   return (
-    <DataCtx.Provider value={{ d, today, nowKey, reload, toast, run }}>
+    <DataCtx.Provider value={{ d, today, nowKey, reload, toast, run, setView }}>
       {children}
       {msg && <div className="toast" role="status">{msg}</div>}
     </DataCtx.Provider>

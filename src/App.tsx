@@ -3,14 +3,20 @@ import { BrowserRouter } from 'react-router-dom';
 import type { Session } from '@supabase/supabase-js';
 import { configured, supabase } from './lib/supabase';
 import { DataProvider, loadData, type LoadResult } from './lib/store';
+import type { View } from './lib/types';
 import { errMsg } from './lib/util';
 import { AuthScreen, NewPassword, NotLinked } from './auth/Auth';
 import { ThemeCtx, useTheme } from './ui/kit';
 import { CoachApp } from './coach/CoachApp';
 import { PlayerApp } from './player/PlayerApp';
 
+const VIEW_KEY = 'bandeja-view';
+const readView = (): View => { try { return localStorage.getItem(VIEW_KEY) === 'player' ? 'player' : 'coach'; } catch { return 'coach'; } };
+
 export default function App() {
   const theme = useTheme();
+  const [view, setViewState] = useState<View>(readView);
+  const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* ignore */ } };
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [recovery, setRecovery] = useState(false);
   const [res, setRes] = useState<LoadResult | null>(null);
@@ -29,8 +35,8 @@ export default function App() {
   useEffect(() => {
     if (!uid) { setRes(null); return; }
     setErr('');
-    loadData(uid).then(setRes).catch((e) => setErr(errMsg(e)));
-  }, [uid]);
+    loadData(uid, view).then(setRes).catch((e) => setErr(errMsg(e)));
+  }, [uid, view]);
 
   if (!configured) return <div className="center-msg"><p>Missing Supabase settings. Copy <code>.env.example</code> to <code>.env</code> and fill it in.</p></div>;
   if (session === undefined) return <div className="center-msg">Loading…</div>;
@@ -43,7 +49,7 @@ export default function App() {
   return (
     <ThemeCtx.Provider value={theme}>
       <BrowserRouter>
-        <DataProvider initial={res.data} uid={uid!}>
+        <DataProvider key={res.data.role} initial={res.data} uid={uid!} view={view} setView={setView}>
           {res.data.role === 'coach' ? <CoachApp /> : <PlayerApp />}
         </DataProvider>
       </BrowserRouter>
