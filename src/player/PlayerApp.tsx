@@ -4,7 +4,7 @@ import { supabase, uploadPhoto } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Data, Player } from '../lib/types';
 import { errMsg, first, fmt, hm, lv, rel, short } from '../lib/util';
-import { assessOf, groupName, historyOf, nameOf, photoOf, reviewsOf, snapshot, upcomingFor } from '../lib/derive';
+import { assessOf, groupName, historyOf, nameOf, photoOf, reviewsOf, snapshot, unreadCount, upcomingFor } from '../lib/derive';
 import { Appearance, Avatar, Breakdown, LevelChart, PhotoPick, SessCard, SkillBars, Switch, tipsOf } from '../ui/kit';
 import { Shell } from '../ui/Shell';
 import { AccountPanel } from '../ui/Account';
@@ -15,7 +15,7 @@ export function PlayerApp() {
   const me = d.me!;
   return (
     <Shell section="Player" me={{ name: me.name, photo: me.photo_path, sub: 'Coach: ' + first(d.coach.name), to: '/settings' }} nav={[
-      { to: '/home', label: 'Home', icon: 'home' },
+      { to: '/home', label: 'Home', icon: 'home', badge: unreadCount(d), alert: true },
       { to: '/book', label: 'Book', icon: 'calendar' },
       { to: '/reviews', label: 'Reviews', icon: 'reviews' },
       { to: '/settings', label: 'Settings', icon: 'settings' },
@@ -39,6 +39,25 @@ export const usePhoto = () => {
   };
 };
 
+// In-app updates: confirmations, filled slots, invites. Written by the booking functions in the database.
+function NotificationsPanel() {
+  const { d, run, today } = useApp();
+  const list = d.notifications.slice(0, 12);
+  if (!list.length) return null;
+  const unread = list.filter((n) => !n.read_at).map((n) => n.id);
+  const markRead = () => run(() => supabase.from('notifications').update({ read_at: new Date().toISOString() }).in('id', unread));
+  return (
+    <div className="panel"><h3>Updates {unread.length > 0 && <span className="pill open">{unread.length}</span>}{unread.length > 0 && <button className="btn sm" onClick={markRead}>Mark all read</button>}</h3>
+      {list.map((n) => (
+        <div className={'req' + (n.read_at ? '' : ' unread')} key={n.id}><div className="body">
+          <span className="muted" style={{ fontSize: 12.5 }}>{rel(n.created_at.slice(0, 10), today)}</span>
+          <div>{n.text}</div>
+        </div></div>
+      ))}
+    </div>
+  );
+}
+
 function Home() {
   const { d, today, nowKey, run } = useApp();
   const me = d.me!, rv = reviewsOf(d, me.id), last = rv[0], hist = historyOf(d, me.id), la = assessOf(d, me.id)[0];
@@ -56,6 +75,7 @@ function Home() {
       </section>
       <div className="pgrid">
         <div className="col">
+          <NotificationsPanel />
           <InvitesPanel />
           <div className="panel"><h3>Your focus for next session</h3>
             {last && last.work_on.length ? <>
@@ -129,8 +149,8 @@ function PlayerSettings() {
         {notif('reviews', 'New reviews', 'When your coach reviews a session or a level test')}
         {notif('invites', 'Invitations', 'When someone invites you to play')}
       </div>
-      <div className="panel"><h3>Privacy</h3><div className="srow-set"><div><b>Let my group mates invite me</b><div className="muted" style={{ fontSize: 13 }}>If this is off, you won't show up when people from your groups book with others.</div></div>
-        <Switch on={me.allow_invites} label="Let my group mates invite me" onChange={(v) => save({ allow_invites: v }, v ? 'Group mates can invite you' : "You're hidden from group invites")} /></div></div>
+      <div className="panel"><h3>Privacy</h3><div className="srow-set"><div><b>Let other players invite me</b><div className="muted" style={{ fontSize: 13 }}>If this is off, you won't show up when players pick who they play with. They can still add you by name as a guest.</div></div>
+        <Switch on={me.allow_invites} label="Let other players invite me" onChange={(v) => save({ allow_invites: v }, v ? 'Players can invite you' : "You're hidden from invites")} /></div></div>
       <Appearance />
     </div>
   );

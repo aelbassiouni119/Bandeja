@@ -179,6 +179,7 @@ button.lrow:hover{background:var(--surface-2)}
 .req:first-of-type{border-top:0;padding-top:4px}
 .req .body{flex:1;min-width:0}
 .req .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.req.unread{border-left:3px solid var(--accent);padding-left:10px}
 .pill{font-size:11px;font-weight:600;padding:2px 8px;border-radius:5px;white-space:nowrap;letter-spacing:.02em}
 .pill.open{background:var(--accent-tint);color:var(--accent)}
 .pill.planned{background:var(--raise);color:var(--fg)}
