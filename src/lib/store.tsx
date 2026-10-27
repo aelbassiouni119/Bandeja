@@ -32,7 +32,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
     must<string[]>(supabase.rpc('my_coach_ids')),
     must<Player[]>(supabase.from('players').select('*').eq('user_id', uid)),
   ]);
-  const coachRows = coachIds.length ? await must<Coach[]>(supabase.from('coaches').select('*').in('id', coachIds)) : [];
+  const coachRows = coachIds.length ? await must<Coach[]>(supabase.from('coaches').select('*').in('id', coachIds).order('created_at').order('id')) : [];
   const asPlayer = coachRows.length ? mine.find((p) => p.coach_id === coachRows[0].id) : mine[0];
   const canSwitch = coachRows.length > 0 && !!asPlayer;
   let role: View; let coach: Coach; let me: Player | null = null;

@@ -15,11 +15,14 @@
   - Normalises the email (lower, trim) and requires a plausible address and a name of at least 2 characters.
   - Refuses if the email is already a coach: "That email is already a coach."
   - Refuses if the email is a player of any coach: "That email belongs to a player. One email is either a coach or a player."
+  - Refuses if the email is a coach admin: "That email already helps run a coach account."
+  - The referrer is the oldest coach account the login runs (same order the app uses).
+- Trigger `guard_coach_update`: from the app (auth.uid() set) a coach cannot change `email`, `invited_by` or `user_id`: "Your email cannot be changed here." Account linking by Supabase Auth still works.
   - Inserts the coach with `invited_by`, links an existing confirmed auth user, calls `seed_coach_defaults`.
 - Trigger `guard_player_email` before insert or update of email on `players`:
   - Refuses an email that is a coach: "That email belongs to a coach."
   - Refuses an email that is a player of another coach: "That player already has a coach."
-- Policy `coaches_invited_read`: a coach may read `id, name, email, user_id, invited_by` of coaches whose `invited_by` is one of `my_coach_ids()`. Implemented as a view `invited_coaches` (SECURITY INVOKER style, filtered by `invited_by in (select my_coach_ids())`) so the full coaches row stays private. Grant select on the view to `authenticated`.
+- Policy `coaches_invited_read`: a coach may read `id, name, email, user_id, invited_by` of coaches whose `invited_by` is one of `my_coach_ids()`. Implemented as a view `invited_coaches` that runs as its owner (`security_invoker = false`, since coaches RLS only shows a coach their own row) and is filtered by `invited_by in (select my_coach_ids())`, so only those columns of invited coaches are visible. Grant select on the view to `authenticated`.
 - Existing policies, `link_auth_user`, and `create_coach` stay as they are.
 
 ## App

@@ -46,3 +46,25 @@ set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-000
 select public.invite_coach('dan@x.ch','Dan');                            -- ERROR: Only a coach can invite coaches.
 select 'lena sees invited' t, count(*) from invited_coaches;             -- 0
 reset role;
+-- review fixes
+-- an admin's email cannot become a coach
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select public.invite_coach('admin@x.ch','Admin');                         -- ERROR: That email already helps run a coach account.
+-- a coach cannot edit their own email, referrer or account link
+update coaches set email = 'lena@x.ch' where id = :'coach_a';             -- ERROR: Your email cannot be changed here.
+update coaches set invited_by = :'coach_b' where id = :'coach_a';         -- ERROR: Your email cannot be changed here.
+update coaches set user_id = '00000000-0000-0000-0000-0000000000a1' where id = :'coach_a';  -- ERROR: Your email cannot be changed here.
+select 'coach row intact' t, email = 'coach@x.ch' and invited_by is null as ok from coaches where id = :'coach_a';  -- true
+update coaches set slot_len = 60 where id = :'coach_a';                   -- ok
+select 'coach can still edit settings' t, slot_len = 60 as ok from coaches where id = :'coach_a';  -- true
+reset role;
+-- signing up later still links coach and player rows
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select public.invite_coach('dina@x.ch','Dina D') as coach_d \gset
+insert into players (coach_id,name,email) values (:'coach_a','Omar O','omar@x.ch');
+reset role;
+reset request.jwt.claim.sub;  -- Supabase Auth writes auth.users without a signed-in user
+insert into auth.users (id,email,email_confirmed_at) values ('00000000-0000-0000-0000-0000000000d4','dina@x.ch',null),('00000000-0000-0000-0000-0000000000a7','omar@x.ch',null);
+update auth.users set email_confirmed_at = now() where email in ('dina@x.ch','omar@x.ch');
+select 'late signup links coach' t, user_id is not null as ok from coaches where id = :'coach_d';       -- true
+select 'late signup links player' t, user_id is not null as ok from players where email = 'omar@x.ch';  -- true
