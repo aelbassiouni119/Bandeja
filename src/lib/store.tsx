@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { supabase } from './supabase';
-import type { Data, Coach, Player, View } from './types';
+import type { Data, Coach, InvitedCoach, Player, View } from './types';
 import { addDays, errMsg, nowKeyIn, todayIn } from './util';
 
 type Ctx = {
@@ -46,7 +46,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
   const cid = coach.id, today = todayIn(coach.timezone || 'Europe/Zurich'), since = addDays(today, -28);
   const q = <T,>(table: string, cols = '*') => must<T[]>(supabase.from(table).select(cols).eq('coach_id', cid));
   const [players, cards, history, groups, members, skills, options, workDays, releases, slots, slotParty, requests, reqParty,
-    reviews, reviewPrivate, assessments, asks, counts, notifications] = await Promise.all([
+    reviews, reviewPrivate, assessments, asks, counts, notifications, invitedCoaches] = await Promise.all([
     role === 'coach' ? q<Player>('players') : Promise.resolve([me!]),
     q<Data['cards'][number]>('player_cards'),
     q<Data['history'][number]>('level_history'),
@@ -66,6 +66,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
     q<Data['asks'][number]>('asks'),
     must<{ day: string; n: number }[]>(supabase.rpc('day_request_counts', { p_from: today, p_to: addDays(today, 21) })),
     role === 'player' ? must<Data['notifications']>(supabase.from('notifications').select('*').eq('player_id', me!.id).order('created_at', { ascending: false }).limit(50)) : Promise.resolve([]),
+    role === 'coach' ? must<InvitedCoach[]>(supabase.from('invited_coaches').select('*').eq('invited_by', cid).order('created_at')) : Promise.resolve([] as InvitedCoach[]),
   ]);
   const num = (v: unknown) => Number(v);
   return {
@@ -77,7 +78,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
       workDays: workDays.map((w) => w.day), releases, slots, slotParty, requests, reqParty, reviews, reviewPrivate,
       assessments: assessments.map((a) => ({ ...a, level: num(a.level) })), asks,
       dayCounts: Object.fromEntries(counts.map((c) => [c.day, c.n])),
-      notifications,
+      notifications, invitedCoaches,
     },
   };
 }

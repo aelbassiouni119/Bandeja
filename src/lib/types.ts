@@ -52,6 +52,8 @@ export type Ask = { id: string; player_id: string; text: string; status: 'open' 
 
 export type View = 'coach' | 'player';
 
+export type InvitedCoach = { id: string; name: string; email: string; user_id: string | null; invited_by: string; created_at: string };
+
 export type Data = {
   role: View;
   canSwitch: boolean;        // true when this login is a coach (or admin) AND a player of the same coach
@@ -59,6 +61,7 @@ export type Data = {
   me: Player | null;          // the signed-in player (player role only)
   players: Player[];          // coach: all players; player: just themselves
   cards: Card[];              // names + photos the user may see
+  invitedCoaches: InvitedCoach[]; // coach: coaches this coach invited
   history: LevelPoint[];
   groups: Group[];
   members: Member[];
