@@ -16,8 +16,117 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..500&display=swap" />
+    <style>
+      /* ---------- launch animation: court draws, ball bounces, court becomes the logo ----------
+         Inline on purpose so it paints before any JavaScript loads. The app calls
+         window.__splashDone() when its first screen is ready; the logo then flies to the
+         header logo and the background fades away. */
+      body { margin: 0; }
+      #splash { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; --sl: #fafafa; --sbg: #0a0a0a; }
+      #splash.light { --sl: #0a0a0a; --sbg: #f6f6f6; }
+      #splash .sp-fill { position: absolute; inset: 0; background: radial-gradient(1100px 460px at 72% -170px, rgb(229 50 42 / .14), transparent 70%), var(--sbg); transition: opacity .45s ease .1s; }
+      #splash .sp-stage { position: relative; display: flex; flex-direction: column; align-items: center; gap: 20px; }
+      #splash .sp-logo { position: relative; width: 96px; height: 96px; transition: transform .62s cubic-bezier(.65, 0, .35, 1); transform-origin: 50% 50%; }
+      #splash .sp-bg { position: absolute; inset: 0; border-radius: 27px; background: #e5322a; box-shadow: 0 22px 60px -18px rgb(229 50 42 / .7); transform: scale(0);
+        animation: sp-pop .5s cubic-bezier(.34, 1.56, .64, 1) .82s forwards; transition: box-shadow .4s ease; }
+      #splash .sp-court { position: absolute; left: 18px; top: 18px; width: 60px; height: 60px; overflow: visible; transform: scale(2.5);
+        animation: sp-shrink .55s cubic-bezier(.65, 0, .35, 1) .78s forwards; }
+      #splash .l { fill: none; stroke: var(--sl); stroke-width: .5; stroke-dasharray: 1; stroke-dashoffset: 1; stroke-linecap: round;
+        animation: sp-draw .55s cubic-bezier(.33, 1, .68, 1) forwards, sp-lines .45s cubic-bezier(.65, 0, .35, 1) .8s forwards; }
+      #splash .l1 { --w: 1.6; }
+      #splash .l2 { --w: 2;   animation-delay: .16s, .8s; }
+      #splash .l3 { --w: 1;   --o: .6; animation-delay: .28s, .8s; }
+      #splash .l4 { --w: 1;   --o: .6; animation-delay: .38s, .8s; }
+      #splash .sp-ball { position: absolute; left: 50%; top: 50%; width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px; border-radius: 50%; opacity: 0;
+        background: radial-gradient(circle at 35% 30%, #fff, #dcdcdc 60%, #b9b9b9); box-shadow: 0 3px 8px rgb(0 0 0 / .35);
+        animation: sp-ball .95s linear .05s forwards; }
+      #splash.light .sp-ball { background: radial-gradient(circle at 35% 30%, #fff, #d4d4d4 55%, #a3a3a3); box-shadow: 0 0 0 1px rgb(0 0 0 / .14), 0 3px 8px rgb(0 0 0 / .22); }
+      #splash .sp-word { font-family: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; font-weight: 600; font-size: 22px; letter-spacing: -.02em;
+        color: var(--sl); opacity: 0; transform: translateY(8px); animation: sp-up .45s ease 1.05s forwards; transition: opacity .2s ease; }
+      #splash .sp-load { width: 64px; height: 3px; border-radius: 2px; background: rgb(128 128 128 / .22); overflow: hidden; opacity: 0;
+        animation: sp-fade .3s ease 1.9s forwards; transition: opacity .15s ease; }
+      #splash .sp-load i { display: block; width: 40%; height: 100%; border-radius: 2px; background: #e5322a; animation: sp-slide 1.05s ease-in-out infinite; }
+      #splash.out .sp-fill { opacity: 0; }
+      #splash.out .sp-word, #splash.out .sp-load { opacity: 0 !important; animation: none; }
+      #splash.out .sp-bg { box-shadow: none; }
+      @keyframes sp-draw { to { stroke-dashoffset: 0; } }
+      @keyframes sp-lines { to { stroke: #fff; stroke-width: var(--w); stroke-opacity: var(--o, 1); } }
+      @keyframes sp-shrink { to { transform: scale(1); } }
+      @keyframes sp-pop { to { transform: scale(1); } }
+      @keyframes sp-up { to { opacity: 1; transform: none; } }
+      @keyframes sp-fade { to { opacity: 1; } }
+      @keyframes sp-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+      @keyframes sp-ball {
+        0%   { opacity: 1; transform: translate(130px, -230px) scale(1); animation-timing-function: cubic-bezier(.5, 0, 1, .6); }
+        42%  { opacity: 1; transform: translate(0, 0) scale(1.18, .82); animation-timing-function: cubic-bezier(0, .45, .55, 1); }
+        57%  { transform: translate(-12px, -52px) scale(1); animation-timing-function: cubic-bezier(.5, 0, 1, .6); }
+        70%  { transform: translate(-20px, 0) scale(1.12, .88); animation-timing-function: cubic-bezier(0, .45, .55, 1); }
+        80%  { transform: translate(-22px, -12px) scale(1); animation-timing-function: ease-in; }
+        100% { opacity: 1; transform: translate(0, 0) scale(0); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #splash *, #splash .l { animation: none !important; }
+        #splash .sp-bg, #splash .sp-court, #splash .sp-word { transform: none; opacity: 1; }
+        #splash .l { stroke-dashoffset: 0; stroke: #fff; stroke-width: var(--w); stroke-opacity: var(--o, 1); }
+        #splash .sp-ball, #splash .sp-load { display: none; }
+        #splash .sp-logo { transition: none; }
+        #splash .sp-fill { transition-duration: .25s; transition-delay: 0s; }
+      }
+    </style>
   </head>
   <body>
+    <div id="splash" aria-hidden="true">
+      <div class="sp-fill"></div>
+      <div class="sp-stage">
+        <div class="sp-logo" id="sp-logo">
+          <div class="sp-bg"></div>
+          <svg class="sp-court" viewBox="0 0 22 22">
+            <rect class="l l1" x="2.5" y="4.5" width="17" height="13" rx="1" pathLength="1" />
+            <path class="l l2" d="M11 4.5v13" pathLength="1" />
+            <path class="l l3" d="M6.5 4.5v13M15.5 4.5v13" pathLength="1" />
+            <path class="l l4" d="M6.5 11h9" pathLength="1" />
+          </svg>
+          <div class="sp-ball"></div>
+        </div>
+        <div class="sp-word">Bandeja</div>
+        <div class="sp-load"><i></i></div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var el = document.getElementById('splash');
+        var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        try {
+          var t = localStorage.getItem('bandeja-theme');
+          if (t === 'light' || (t === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) {
+            el.classList.add('light'); document.documentElement.style.background = document.body.style.background = '#f6f6f6';
+          }
+        } catch (e) {}
+        var done = false;
+        function finish() {
+          if (done) return; done = true;
+          var logo = document.getElementById('sp-logo');
+          // fly the logo to the app's own logo (sidebar or top bar), if it's on screen
+          var marks = document.querySelectorAll('.brand-mark'), target = null;
+          for (var i = 0; i < marks.length; i++) { var r = marks[i].getBoundingClientRect(); if (r.width > 0 && r.top < innerHeight) { target = r; break; } }
+          if (target && !reduce) {
+            var l = logo.getBoundingClientRect();
+            var dx = target.left + target.width / 2 - (l.left + l.width / 2), dy = target.top + target.height / 2 - (l.top + l.height / 2);
+            logo.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(' + (target.width / l.width) + ')';
+          } else {
+            logo.style.transition = 'transform .4s ease, opacity .35s ease'; logo.style.transform = 'scale(.7)'; logo.style.opacity = '0';
+          }
+          el.classList.add('out');
+          setTimeout(function () { el.remove(); document.documentElement.style.background = ''; document.body.style.background = ''; }, reduce ? 300 : 700);
+        }
+        // never cut the intro short: the logo is complete at ~1.35 s
+        window.__splashDone = function () {
+          var wait = Math.max(0, (reduce ? 250 : 1350) - performance.now());
+          setTimeout(finish, wait);
+        };
+        setTimeout(finish, 12000); // safety net if the app never reports ready
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

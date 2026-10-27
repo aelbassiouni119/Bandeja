@@ -39,6 +39,14 @@ export default function App() {
     loadData(uid, view).then(setRes).catch((e) => setErr(errMsg(e)));
   }, [uid, view]);
 
+  // launch animation (index.html): tell it the first real screen is on the page
+  const ready = !configured || session === null || !!err || !!res || (recovery && !!session);
+  useEffect(() => {
+    if (!ready) return;
+    // two frames: let React paint the screen (and its .brand-mark logo) before the splash flies to it
+    requestAnimationFrame(() => requestAnimationFrame(() => window.__splashDone?.()));
+  }, [ready]);
+
   if (!configured) return <div className="center-msg"><p>Missing Supabase settings. Copy <code>.env.example</code> to <code>.env</code> and fill it in.</p></div>;
   if (session === undefined) return <div className="center-msg">Loading…</div>;
   if (recovery && session) return <NewPassword onDone={() => setRecovery(false)} />;
