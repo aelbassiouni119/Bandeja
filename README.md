@@ -59,6 +59,7 @@ npm run dev
 ```
 
 ## How it's built
+- `supabase/migrations/0006_realtime.sql` — adds the app's tables to the Realtime publication so open apps reload within a second of a change.
 - `supabase/migrations/0005_own_name_photos.sql` — players choose their own name (`own_name`, what other players see) and photo; the coach's label stays `name`.
 - `supabase/migrations/0004_coach_referrals.sql` — `invite_coach`, the one-role-per-email rule on `players`, and the `invited_coaches` view.
 - `supabase/migrations/0003_requests.sql` — request-based booking (players request, the coach confirms one request per slot and the others are told), open group sessions that players can join or the coach can fill, and the `notifications` table written only by those functions.

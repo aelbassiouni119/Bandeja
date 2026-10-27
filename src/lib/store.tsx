@@ -107,14 +107,17 @@ export function DataProvider({ initial, uid, view, setView, children }: { initia
       await reload(); if (ok) toast(ok); return true;
     } catch (e) { toast(errMsg(e)); return false; }
   }, [reload, toast]);
-  // refresh when the app comes back to the foreground (common on phones) and every 30 s while it is open,
-  // so new requests and notifications show up without a manual reload
+  // Live updates: the database tells us when a row we may read changes, and we reload (a short delay merges bursts).
+  // Also refresh on returning to the foreground, and every 2 minutes as a fallback if the socket dropped.
   useEffect(() => {
+    let t = 0;
+    const soon = () => { window.clearTimeout(t); t = window.setTimeout(() => reload(), 400); };
+    const ch = supabase.channel('live-' + uid).on('postgres_changes', { event: '*', schema: 'public' }, soon).subscribe();
     const on = () => { if (document.visibilityState === 'visible') reload(); };
     document.addEventListener('visibilitychange', on);
-    const t = window.setInterval(() => { if (document.visibilityState === 'visible') reload(); }, 30_000);
-    return () => { document.removeEventListener('visibilitychange', on); clearInterval(t); };
-  }, [reload]);
+    const poll = window.setInterval(() => { if (document.visibilityState === 'visible') reload(); }, 120_000);
+    return () => { supabase.removeChannel(ch); document.removeEventListener('visibilitychange', on); clearInterval(poll); window.clearTimeout(t); };
+  }, [reload, uid]);
 
   return (
     <DataCtx.Provider value={{ d, today, nowKey, reload, toast, run, setView }}>
