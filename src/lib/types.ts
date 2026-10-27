@@ -3,7 +3,7 @@
 export type Coach = {
   id: string; user_id: string | null; email: string; name: string; photo_path: string | null; timezone: string;
   slot_len: number; priority_hours: number; off_day_min: number; cutoff_days: number;
-  max_day: number; max_week: number; wa_template: string; bands: number[]; band_step: number; invited_by: string | null;
+  max_day: number; max_week: number; wa_template: string; bands: number[]; band_step: number; invited_by: string | null; last_court_id: string | null;
 };
 export type Notif = { slots: boolean; reminders: boolean; reviews: boolean; invites: boolean };
 export type Player = {
@@ -22,7 +22,7 @@ export type PartyStatus = 'pending' | 'joined' | 'declined';
 export type Slot = {
   id: string; coach_id: string; day: string; start_time: string; duration: number; kind: 'private' | 'group';
   group_id: string | null; status: 'draft' | 'open' | 'booked'; booked_by: string | null; guests: string[];
-  release_id: string | null; request_id: string | null;
+  release_id: string | null; request_id: string | null; court_id: string | null;
 };
 export type SlotParty = { slot_id: string; player_id: string; status: PartyStatus };
 export type Request = {
@@ -52,6 +52,7 @@ export type Ask = { id: string; player_id: string; text: string; status: 'open' 
 
 export type View = 'coach' | 'player' | 'desk';
 export type Court = { id: string; name: string };
+export type Rental = { id: string; court_id: string; day: string; start_time: string; duration: number; name: string; phone: string | null; paid: boolean; note: string | null; created_at: string };
 
 export type InvitedCoach = { id: string; name: string; email: string; user_id: string | null; invited_by: string; created_at: string };
 
@@ -63,6 +64,7 @@ export type Data = {
   players: Player[];          // coach: all players; player: just themselves
   cards: Card[];              // names + photos the user may see
   invitedCoaches: InvitedCoach[]; // coach: coaches this coach invited
+  courts: Court[];
   history: LevelPoint[];
   groups: Group[];
   members: Member[];
@@ -92,4 +94,5 @@ export type DeskData = {
   courts: Court[];
   slots: Slot[];
   slotParty: SlotParty[];
+  rentals: Rental[];
 };

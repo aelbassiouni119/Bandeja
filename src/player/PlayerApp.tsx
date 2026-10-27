@@ -4,7 +4,7 @@ import { supabase, uploadPhoto } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Data, Player } from '../lib/types';
 import { errMsg, first, fmt, hm, lv, rel, short } from '../lib/util';
-import { assessOf, groupName, historyOf, nameOf, photoOf, reviewsOf, snapshot, unreadCount, upcomingFor } from '../lib/derive';
+import { assessOf, courtName, groupName, historyOf, nameOf, photoOf, reviewsOf, snapshot, unreadCount, upcomingFor } from '../lib/derive';
 import { Appearance, Avatar, Breakdown, LevelChart, PhotoPick, SessCard, SkillBars, Switch, tipsOf } from '../ui/kit';
 import { Shell } from '../ui/Shell';
 import { AccountPanel } from '../ui/Account';
@@ -94,7 +94,7 @@ function Home() {
         <div className="col">
           <div className="panel soon">
             <span className="ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6"><rect x="3" y="4" width="14" height="13" rx="2" /><path d="M3 8h14M7 2.5v3M13 2.5v3" /></svg></span>
-            <div style={{ flex: 1 }}><b>Next session</b><div className="muted" style={{ fontSize: 13.5 }}>{nx ? `${fmt(nx.day)}, ${hm(nx.start_time)} · ${nx.kind === 'group' ? groupName(d, nx.group_id) || 'Group' : 'Private'}` : 'Nothing booked yet'}</div></div>
+            <div style={{ flex: 1 }}><b>Next session</b><div className="muted" style={{ fontSize: 13.5 }}>{nx ? `${fmt(nx.day)}, ${hm(nx.start_time)} · ${nx.kind === 'group' ? groupName(d, nx.group_id) || 'Group' : 'Private'}${courtName(d, nx.court_id) ? ' · ' + courtName(d, nx.court_id) : ''}` : 'Nothing booked yet'}</div></div>
             <Link className="btn sm" to="/book">{nx ? 'All sessions' : 'Book'}</Link>
           </div>
           <div className="panel"><h3>Ask your coach</h3>

@@ -295,6 +295,23 @@ details.guide p{margin:10px 0 0;color:var(--muted);font-size:13.5px}
 .slot.booked{background:var(--raise);border-color:var(--raise)}
 .slot.group{border-left:3px solid var(--fg)}
 .slot.draft{border-style:dashed;color:var(--muted)}
+.slot .ct{margin-left:5px;font-size:10.5px;font-weight:650;color:var(--muted);letter-spacing:.02em}
+/* desk court calendar: time gutter + one column per court, 30-minute rows */
+.cg-wrap{overflow:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+.cg{display:grid;grid-template-columns:48px repeat(var(--n),minmax(150px,1fr));min-width:max-content;position:relative}
+.cg .hd{position:sticky;top:0;z-index:2;background:var(--surface);border-bottom:1px solid var(--line);padding:8px 6px;font-size:12.5px;font-weight:650;text-align:center}
+.cg .gut{font-family:var(--f-mono);font-size:11px;color:var(--muted);text-align:right;padding-right:6px;border-right:1px solid var(--line)}
+.cg .gut span{display:block;height:var(--rh);line-height:1;transform:translateY(-6px)}
+.cg .col{position:relative;border-right:1px solid var(--line);background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--rh) - 1px),var(--line) calc(var(--rh) - 1px),var(--line) var(--rh));cursor:pointer}
+.cg .col:last-child{border-right:0}
+.cg .blk{position:absolute;left:3px;right:3px;border-radius:6px;padding:4px 6px;font-size:12px;line-height:1.25;overflow:hidden;cursor:pointer;border:1px solid var(--line);background:var(--bg)}
+.cg .blk.sess{background:var(--raise);border-color:var(--raise)}
+.cg .blk.open{border-style:dashed;background:var(--bg)}
+.cg .blk.rent{border-left:3px solid var(--accent)}
+.cg .blk b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cg .blk small{color:var(--muted);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.daynav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.daynav b{font-size:16px;min-width:140px}
 .slot .x{border:0;background:none;color:var(--faint);font-size:15px;padding:0 2px;line-height:1}
 .slot .x:hover{color:var(--accent)}
 .slot .n{flex:none;font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--accent);color:#fff}

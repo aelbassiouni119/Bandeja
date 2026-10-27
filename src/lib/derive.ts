@@ -7,6 +7,7 @@ export const nameOf = (d: Data, pid: string | null) => {
   return d.players.find((p) => p.id === pid)?.name || d.cards.find((c) => c.id === pid)?.name || 'Player';
 };
 export const photoOf = (d: Data, pid: string) => d.players.find((p) => p.id === pid)?.photo_path ?? d.cards.find((c) => c.id === pid)?.photo_path ?? null;
+export const courtName = (d: { courts: { id: string; name: string }[] }, id: string | null) => (id ? d.courts.find((c) => c.id === id)?.name : undefined);
 export const groupName = (d: Data, gid: string | null) => (gid ? d.groups.find((g) => g.id === gid)?.name : undefined);
 export const groupsOf = (d: Data, pid: string) => d.groups.filter((g) => d.members.some((m) => m.group_id === g.id && m.player_id === pid));
 export const membersOf = (d: Data, gid: string) => d.members.filter((m) => m.group_id === gid).map((m) => m.player_id);

@@ -7,6 +7,7 @@ import { Shell } from '../ui/Shell';
 import { Appearance, Avatar } from '../ui/kit';
 import { AccountPanel } from '../ui/Account';
 import { InviteSheet, coachInviteText } from '../coach/Players';
+import { CourtsPage } from './Courts';
 
 export function DeskApp() {
   const { d } = useDesk();
@@ -19,12 +20,12 @@ export function DeskApp() {
       { to: '/settings', label: 'Settings', icon: 'settings' },
     ]}>
       <Routes>
-        <Route path="/calendar" element={<Soon title="Courts" text="The court calendar with rentals is the next step." />} />
+        <Route path="/calendar" element={<CourtsPage />} />
         <Route path="/coaches" element={<CoachesPage />} />
         <Route path="/customers" element={<CustomersPage />} />
         <Route path="/tournaments" element={<Soon title="Tournaments" text="Coming soon." />} />
         <Route path="/settings" element={<div className="set"><AccountPanel /><Appearance /></div>} />
-        <Route path="*" element={<Navigate to="/coaches" replace />} />
+        <Route path="*" element={<Navigate to="/calendar" replace />} />
       </Routes>
     </Shell>
   );

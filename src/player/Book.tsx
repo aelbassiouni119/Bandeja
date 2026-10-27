@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Request, Slot } from '../lib/types';
 import { addDays, D, first, fmt, fmtDT, hm, short, TIMES, WD, WDL, weekOf } from '../lib/util';
-import { groupName, inPriority, isWork, limitHit, matesOf, myRequestFor, nameOf, offState, openGroupRequests, partyText, photoOf, releaseOf, reqParty, seatsTaken, slotKey, slotParty, upcomingFor, weekUsed } from '../lib/derive';
+import { courtName, groupName, inPriority, isWork, limitHit, matesOf, myRequestFor, nameOf, offState, openGroupRequests, partyText, photoOf, releaseOf, reqParty, seatsTaken, slotKey, slotParty, upcomingFor, weekUsed } from '../lib/derive';
 import { Avatar, Pick, Sheet, SheetHead } from '../ui/kit';
 
 type Party = { party: string[]; guests: string[] };
@@ -145,7 +145,7 @@ export function BookPage() {
               const pt = s.kind === 'private' ? partyText(d, slotParty(d, s.id), s.guests) : '';
               return (
                 <div className="uprow" key={s.id}><b>{fmt(s.day)}</b> <span className="num">{hm(s.start_time)}</span>
-                  <div className="muted" style={{ fontSize: 13 }}>{s.kind === 'group' ? groupName(d, s.group_id) || 'Group session' : s.booked_by !== me ? `${first(nameOf(d, s.booked_by))}'s session` : pt ? 'Your session' : 'Private session'} · {s.duration} min</div>
+                  <div className="muted" style={{ fontSize: 13 }}>{s.kind === 'group' ? groupName(d, s.group_id) || 'Group session' : s.booked_by !== me ? `${first(nameOf(d, s.booked_by))}'s session` : pt ? 'Your session' : 'Private session'} · {s.duration} min{courtName(d, s.court_id) ? ` · ${courtName(d, s.court_id)}` : ''}</div>
                   {pt && <div className="party">{pt}</div>}
                 </div>
               );

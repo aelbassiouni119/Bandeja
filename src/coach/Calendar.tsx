@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Request, Release, Slot } from '../lib/types';
 import { addDays, D, first, fmt, fmtDT, hm, short, TIMES, WD, WDL } from '../lib/util';
-import { inRequest, isWork, nameOf, offState, peopleText, photoOf, reqsOn, requestsOnSlot, seatsTaken, slotLabel, slotsOn } from '../lib/derive';
+import { courtName, inRequest, isWork, nameOf, offState, peopleText, photoOf, reqsOn, requestsOnSlot, seatsTaken, slotLabel, slotsOn } from '../lib/derive';
 import { Avatar, Sheet, SheetHead } from '../ui/kit';
 
 const baseMonday = (today: string) => { const wd = D(today).getDay(); return addDays(today, wd === 0 ? 1 : 1 - wd); };
@@ -54,7 +54,9 @@ function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boole
   const work = isWork(d, day), past = day < today, ss = slotsOn(d, day), rs = reqsOn(d, day).filter((r) => !r.slot_id), o = offState(d, day);
   const [sheet, setSheet] = useState<Slot | null>(null);
   const [assign, setAssign] = useState<Request | null>(null);
-  const accept = (ids: string[]) => run(() => supabase.rpc('accept_requests', { p_ids: ids }), ids.length > 1 ? `${ids.length} sessions confirmed` : 'Confirmed');
+  const [court, setCourt] = useState<string[] | null>(null);  // request ids waiting for a court
+  const accept = (ids: string[]) => setCourt(ids);
+  const confirmOn = (ids: string[], cid: string) => run(() => supabase.rpc('accept_requests', { p_ids: ids, p_court: cid }), ids.length > 1 ? `${ids.length} sessions confirmed` : 'Confirmed');
   const decline = (r: Request) => run(() => supabase.rpc('decline_request', { p_id: r.id }), 'Request declined');
   const reqRow = (r: Request, can: boolean) => {
     const t = seatsTaken(d, r), grp = r.kind === 'group';
@@ -80,7 +82,7 @@ function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boole
           return (
           <div key={s.id} className={'slot ' + s.status + (s.kind === 'group' ? ' group' : '') + (rq ? ' has-rq' : '')} onClick={rq ? () => setSheet(s) : undefined} role={rq ? 'button' : undefined} tabIndex={rq ? 0 : undefined}
             onKeyDown={rq ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet(s); } } : undefined} aria-label={rq ? `${hm(s.start_time)}: ${rq} request${rq === 1 ? '' : 's'}. Open` : undefined}>
-            <span className="t">{hm(s.start_time)}</span><span className="l" title={slotLabel(d, s)}>{slotLabel(d, s)}</span>
+            <span className="t">{hm(s.start_time)}</span><span className="l" title={slotLabel(d, s) + (courtName(d, s.court_id) ? ' · ' + courtName(d, s.court_id) : '')}>{slotLabel(d, s)}{s.court_id && <span className="ct">{courtName(d, s.court_id)?.replace('Court ', 'C')}</span>}</span>
             {rq > 0 && <span className="n">{rq}</span>}
             {!past && !rq && !(s.status === 'booked' && s.kind === 'private') && <button className="x" aria-label={`Remove ${hm(s.start_time)} slot`} onClick={() => run(() => supabase.from('slots').delete().eq('id', s.id), 'Slot removed')}>×</button>}
           </div>
@@ -98,6 +100,7 @@ function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boole
       {!past && (adding ? <AddSlot day={day} onDone={() => setAdding(null)} /> : <div className="dadd"><button className="linkbtn" onClick={() => setAdding(day)}>+ Add slot</button></div>)}
       {sheet && <SlotRequestsSheet slot={sheet} onClose={() => setSheet(null)} />}
       {assign && <AssignSheet r={assign} onClose={() => setAssign(null)} />}
+      {court && <CourtSheet n={court.length} onPick={async (cid) => { if (await confirmOn(court, cid)) setCourt(null); }} onClose={() => setCourt(null)} />}
     </section>
   );
 }
@@ -126,6 +129,18 @@ function SlotRequestsSheet({ slot, onClose }: { slot: Slot; onClose: () => void 
   );
 }
 
+// Which court a confirmed off-calendar session goes on.
+function CourtSheet({ n, onPick, onClose }: { n: number; onPick: (cid: string) => void; onClose: () => void }) {
+  const { d } = useApp();
+  return (
+    <Sheet onClose={onClose} labelledBy="ct-h">
+      <SheetHead id="ct-h" eyebrow={n > 1 ? `${n} sessions` : 'Confirm'} title="Which court?" onClose={onClose} />
+      <div className="pick">{d.courts.map((c) => <button key={c.id} type="button" aria-pressed={c.id === d.coach.last_court_id} onClick={() => onPick(c.id)}>{c.name}</button>)}</div>
+      {!d.courts.length && <p className="empty">No courts set up yet.</p>}
+    </Sheet>
+  );
+}
+
 // Coach fills a free seat on a group request from the player list.
 function AssignSheet({ r, onClose }: { r: Request; onClose: () => void }) {
   const { d, run } = useApp();
@@ -146,10 +161,11 @@ function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
   const [time, setTime] = useState(TIMES.find((t) => t >= '17:00' && !taken.includes(t)) || '17:00');
   const [kind, setKind] = useState('private');
   const [len, setLen] = useState(String(d.coach.slot_len));
+  const [court, setCourt] = useState(d.coach.last_court_id || d.courts[0]?.id || '');
   async function save() {
     const priv = kind === 'private';
     const ok = await run(async () => {
-      const a = await supabase.from('slots').insert({ coach_id: d.coach.id, day, start_time: time, duration: Number(len), kind: priv ? 'private' : 'group', group_id: priv ? null : kind, status: priv ? 'draft' : 'booked' });
+      const a = await supabase.from('slots').insert({ coach_id: d.coach.id, day, start_time: time, duration: Number(len), kind: priv ? 'private' : 'group', group_id: priv ? null : kind, status: priv ? 'draft' : 'booked', court_id: court || null });
       if (a.error) return a;
       return supabase.from('work_days').upsert({ coach_id: d.coach.id, day }, { onConflict: 'coach_id,day', ignoreDuplicates: true });
     }, priv ? "Draft slot added. Release it when you're ready." : 'Group session added');
@@ -159,6 +175,7 @@ function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
     <div className="dadd">
       <select aria-label="Start time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => <option key={t} disabled={taken.includes(t)}>{t}</option>)}</select>
       <select aria-label="Length" value={len} onChange={(e) => setLen(e.target.value)}>{['60', '90', '120'].map((v) => <option key={v} value={v}>{v} min</option>)}</select>
+      <select aria-label="Court" value={court} onChange={(e) => setCourt(e.target.value)}>{d.courts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
       <select aria-label="Session type" value={kind} onChange={(e) => setKind(e.target.value)}>
         <option value="private">Private · players can request it</option>
         {d.groups.map((g) => <option key={g.id} value={g.id}>Group · {g.name}</option>)}
