@@ -91,7 +91,7 @@ function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boole
           <div className="dreq"><span className="eyebrow">Requests</span>
             {rs.map((r) => reqRow(r, o.ready))}
             {o.ready ? <button className="btn sm light" onClick={() => accept(rs.map((r) => r.id))}>Accept all {o.n}</button>
-              : <span className="muted">Off day: you can accept once {o.min} are requested ({o.n} so far, until {short(o.lapse)}).</span>}
+              : <span className="muted">Off day · {o.n} of {o.min} requested, lapses {short(o.lapse)}. Tap Work day to accept now.</span>}
           </div>
         ))}
       </div>

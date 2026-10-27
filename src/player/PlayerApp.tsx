@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { supabase, uploadPhoto } from '../lib/supabase';
 import { useApp } from '../lib/store';
@@ -41,15 +41,20 @@ export const usePhoto = () => {
 
 // In-app updates: confirmations, filled slots, invites. Written by the booking functions in the database.
 function NotificationsPanel() {
-  const { d, run, today } = useApp();
+  const { d, today, reload } = useApp();
   const list = d.notifications.slice(0, 12);
+  // opening Home counts as seeing the updates: mark them read, but keep them highlighted during this visit
+  const [seen] = useState(() => new Set(d.notifications.filter((n) => !n.read_at).map((n) => n.id)));
+  useEffect(() => {
+    const ids = d.notifications.filter((n) => !n.read_at).map((n) => n.id);
+    if (!ids.length) return;
+    supabase.from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids).then(({ error }) => { if (!error) reload(); });
+  }, [d.notifications, reload]);
   if (!list.length) return null;
-  const unread = d.notifications.filter((n) => !n.read_at).map((n) => n.id);
-  const markRead = () => run(() => supabase.from('notifications').update({ read_at: new Date().toISOString() }).in('id', unread));
   return (
-    <div className="panel"><h3>Updates {unread.length > 0 && <span className="pill open">{unread.length}</span>}{unread.length > 0 && <button className="btn sm" onClick={markRead}>Mark all read</button>}</h3>
+    <div className="panel"><h3>Updates</h3>
       {list.map((n) => (
-        <div className={'req' + (n.read_at ? '' : ' unread')} key={n.id}><div className="body">
+        <div className={'req' + (seen.has(n.id) ? ' unread' : '')} key={n.id}><div className="body">
           <span className="muted" style={{ fontSize: 12.5 }}>{rel(n.created_at.slice(0, 10), today)}</span>
           <div>{n.text}</div>
         </div></div>

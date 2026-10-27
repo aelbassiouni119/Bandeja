@@ -2,7 +2,7 @@ import { createContext, useContext, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useApp } from '../lib/store';
 import { first, fmt, hm } from '../lib/util';
-import { groupName, nameOf, openAsks, pendingReviews } from '../lib/derive';
+import { groupName, isWork, nameOf, offState, openAsks, pendingReviews } from '../lib/derive';
 import { Shell } from '../ui/Shell';
 import { ReviewFlow, type ReviewQueue } from './ReviewFlow';
 import { LevelTest } from './LevelTest';
@@ -44,7 +44,8 @@ export function CoachApp() {
   const { d, today } = useApp();
   const [queue, setQueue] = useState<{ q: ReviewQueue; done?: () => void } | null>(null);
   const [test, setTest] = useState<{ pid: string; fromAdd?: boolean } | null>(null);
-  const ready = d.requests.filter((r) => r.status === 'open' && r.day >= today).length;
+  // requests the coach can act on now: on work days, or on off days that reached the minimum
+  const ready = d.requests.filter((r) => r.status === 'open' && r.day >= today && (isWork(d, r.day) || offState(d, r.day).ready)).length;
   const ui: CoachUI = { review: (q, done) => setQueue({ q, done }), test: (pid, fromAdd) => setTest({ pid, fromAdd }) };
   return (
     <UICtx.Provider value={ui}>
