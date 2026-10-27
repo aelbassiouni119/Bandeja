@@ -28,6 +28,8 @@ select public.create_coach('hassouniko259@yahoo.com', 'Hassan Hamdy');
 ```
 This creates the coach with Hassan's level test and a short starter list of review options (all editable in Settings). Then the coach opens the app, taps **Create an account** with that email, confirms it, and signs in.
 
+The desk (front desk staff) is a third side of the app: `select public.add_venue_admin('their@email.com');` in the SQL editor, then they sign up with that email. A login that is also a coach or player gets a Coach / Player / Desk switch at the top. The desk sees every court for a day, rents courts to walk-in customers, asks coaches to move sessions, invites coaches and lists all customers. Tournaments is a placeholder.
+
 Only the first coach is made this way. Further coaches are invited by an existing coach from **Settings → Coaches** (name + email, then a message to send them). Each coach gets a separate calendar, players and groups. One email is either a coach or a player, and a player belongs to one coach.
 
 ### 4. Deploy on Vercel
@@ -59,7 +61,10 @@ npm run dev
 ```
 
 ## How it's built
-- `supabase/migrations/0007_shared_courts.sql` — shared courts, **off by default**: coaches with the same `court_id` can't offer, book or have requested a time that overlaps another coach's offered or booked slot. Switch on in the SQL editor: `insert into courts (name) values ('Court 1') returning id;` then `update coaches set court_id = '<id>' where email in (...)`. No screen for it yet.
+- `supabase/migrations/0010_moves.sql` — `moves`: the desk proposes a new day/time/court for a session, the coach accepts or declines (`propose_move`, `answer_move`, `cancel_move`); players get a `moved` notice.
+- `supabase/migrations/0009_courts.sql` — five courts, `slots.court_id`, `rentals` (walk-in customers, desk only), one clash rule per court (`court_busy`), `accept_requests(p_ids, p_court)`.
+- `supabase/migrations/0008_desk.sql` — the desk role: `venue_admins`, `is_venue_admin()`, read policies for coaches/players/sessions (never reviews or notes), desk may invite coaches. Add one with `select public.add_venue_admin('desk@email.com');` in the SQL editor.
+- `supabase/migrations/0007_shared_courts.sql` — superseded by 0009 (its per-coach rule is dropped there).
 - `supabase/migrations/0006_realtime.sql` — adds the app's tables to the Realtime publication so open apps reload within a second of a change.
 - `supabase/migrations/0005_own_name_photos.sql` — players choose their own name (`own_name`, what other players see) and photo; the coach's label stays `name`.
 - `supabase/migrations/0004_coach_referrals.sql` — `invite_coach`, the one-role-per-email rule on `players`, and the `invited_coaches` view.
@@ -70,7 +75,7 @@ npm run dev
   - Coach-only notes live in `review_private`, which players can never read.
   - Players see other players only as name + photo through the `player_cards` view: everyone of the same coach who allows invites, plus people in a shared session.
 - `supabase/tests/` — stubs and behaviour tests, run on plain Postgres (e.g. a `postgres:16` Docker container):
-  `supabase/tests/fresh.sh <test>.sql` recreates a database in a `bandeja_pg` container (`docker run -d --name bandeja_pg -e POSTGRES_PASSWORD=pg postgres:16`), applies the stubs and every migration, and runs `rls_test.sql`, `admins_test.sql`, `requests_test.sql`, `coaches_test.sql`, `names_test.sql` or `courts_test.sql`. The expected results are in the comments.
+  `supabase/tests/fresh.sh <test>.sql` recreates a database in a `bandeja_pg` container (`docker run -d --name bandeja_pg -e POSTGRES_PASSWORD=pg postgres:16`), applies the stubs and every migration, and runs `rls_test.sql`, `admins_test.sql`, `requests_test.sql`, `coaches_test.sql`, `names_test.sql`, `courts_test.sql`, `desk_test.sql` or `moves_test.sql`. The expected results are in the comments.
 - `src/lib/store.tsx` — loads everything the signed-in person may see; `src/lib/derive.ts` combines it.
 - `src/coach/*`, `src/player/*` — the two sides of the app. `src/styles.css` — design tokens, dark and light themes.
 

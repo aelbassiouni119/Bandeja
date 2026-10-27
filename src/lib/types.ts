@@ -32,7 +32,8 @@ export type Request = {
   seats: number;                                // group: how many players in total (2 or 3)
   decline_reason: 'filled' | 'coach' | null;
 };
-export type NotifKind = 'confirmed' | 'filled' | 'invite' | 'invite_answer' | 'cancelled' | 'group_joined' | 'group_confirmed' | 'declined';
+export type NotifKind = 'confirmed' | 'filled' | 'invite' | 'invite_answer' | 'cancelled' | 'group_joined' | 'group_confirmed' | 'declined' | 'moved';
+export type Move = { id: string; slot_id: string; coach_id: string; to_day: string; to_time: string; to_court_id: string | null; status: 'open' | 'accepted' | 'declined' | 'cancelled'; note: string | null; created_at: string; answered_at: string | null };
 export type Notification = {
   id: string; player_id: string; kind: NotifKind; text: string; ref_kind: 'request' | 'slot' | null; ref_id: string | null;
   read_at: string | null; created_at: string;
@@ -65,6 +66,7 @@ export type Data = {
   cards: Card[];              // names + photos the user may see
   invitedCoaches: InvitedCoach[]; // coach: coaches this coach invited
   courts: Court[];
+  moves: Move[];             // coach: open move proposals from the desk
   history: LevelPoint[];
   groups: Group[];
   members: Member[];
@@ -95,4 +97,5 @@ export type DeskData = {
   slots: Slot[];
   slotParty: SlotParty[];
   rentals: Rental[];
+  moves: Move[];
 };

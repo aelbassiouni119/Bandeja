@@ -52,7 +52,7 @@ export function CoachApp() {
       <Shell section="Coach" me={{ name: d.coach.name, photo: d.coach.photo_path, sub: 'Coach', to: '/settings' }} nav={[
         { to: '/players', label: 'Players', icon: 'players' },
         { to: '/groups', label: 'Groups', icon: 'groups' },
-        { to: '/calendar', label: 'Calendar', icon: 'calendar', badge: ready, alert: true },
+        { to: '/calendar', label: 'Calendar', icon: 'calendar', badge: ready + d.moves.length, alert: true },
         { to: '/asks', label: 'Asks', icon: 'asks', badge: openAsks(d).length },
         { to: '/settings', label: 'Settings', icon: 'settings' },
       ]}>

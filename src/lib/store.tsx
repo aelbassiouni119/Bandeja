@@ -59,7 +59,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
   const cid = coach.id, today = todayIn(coach.timezone || 'Europe/Zurich'), since = addDays(today, -28);
   const q = <T,>(table: string, cols = '*') => must<T[]>(supabase.from(table).select(cols).eq('coach_id', cid));
   const [players, cards, history, groups, members, skills, options, workDays, releases, slots, slotParty, requests, reqParty,
-    reviews, reviewPrivate, assessments, asks, counts, notifications, invitedCoaches, courts] = await Promise.all([
+    reviews, reviewPrivate, assessments, asks, counts, notifications, invitedCoaches, courts, moves] = await Promise.all([
     role === 'coach' ? q<Player>('players') : Promise.resolve([me!]),
     q<Data['cards'][number]>('player_cards'),
     q<Data['history'][number]>('level_history'),
@@ -81,6 +81,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
     role === 'player' ? must<Data['notifications']>(supabase.from('notifications').select('*').eq('player_id', me!.id).order('created_at', { ascending: false }).limit(50)) : Promise.resolve([]),
     role === 'coach' ? must<InvitedCoach[]>(supabase.from('invited_coaches').select('*').eq('invited_by', cid).order('created_at')) : Promise.resolve([] as InvitedCoach[]),
     must<Data['courts']>(supabase.from('courts').select('id,name').order('name')),
+    role === 'coach' ? must<Data['moves']>(supabase.from('moves').select('*').eq('coach_id', cid).eq('status', 'open')) : Promise.resolve([] as Data['moves']),
   ]);
   const num = (v: unknown) => Number(v);
   return {
@@ -92,14 +93,14 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
       workDays: workDays.map((w) => w.day), releases, slots, slotParty, requests, reqParty, reviews, reviewPrivate,
       assessments: assessments.map((a) => ({ ...a, level: num(a.level) })), asks,
       dayCounts: Object.fromEntries(counts.map((c) => [c.day, c.n])),
-      notifications, invitedCoaches, courts,
+      notifications, invitedCoaches, courts, moves,
     },
   };
 }
 
 async function loadDesk(uid: string, views: View[]): Promise<DeskData> {
   const since = addDays(todayIn('Europe/Zurich'), -28);
-  const [user, coaches, players, courts, slots, slotParty, rentals] = await Promise.all([
+  const [user, coaches, players, courts, slots, slotParty, rentals, moves] = await Promise.all([
     supabase.auth.getUser().then((r) => r.data.user),
     must<Coach[]>(supabase.from('coaches').select('*').order('created_at')),
     must<Player[]>(supabase.from('players').select('*').order('name')),
@@ -107,10 +108,11 @@ async function loadDesk(uid: string, views: View[]): Promise<DeskData> {
     must<Slot[]>(supabase.from('slots').select('*').gte('day', since)),
     must<DeskData['slotParty']>(supabase.from('slot_party').select('*')),
     must<DeskData['rentals']>(supabase.from('rentals').select('*').gte('day', since)),
+    must<DeskData['moves']>(supabase.from('moves').select('*').order('created_at', { ascending: false }).limit(100)),
   ]);
   void uid;
   return { role: 'desk', views, me: { name: 'Desk', email: user?.email || '' }, coaches: coaches.map((c) => ({ ...c, band_step: Number(c.band_step) })),
-    players: players.map((p) => ({ ...p, level: Number(p.level) })), courts, slots, slotParty, rentals };
+    players: players.map((p) => ({ ...p, level: Number(p.level) })), courts, slots, slotParty, rentals, moves };
 }
 
 export function DataProvider({ initial, uid, view, setView, children }: { initial: AnyData; uid: string; view: View; setView: (v: View) => void; children: ReactNode }) {

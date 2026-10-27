@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useDesk } from '../lib/store';
-import type { Rental, Slot } from '../lib/types';
+import type { Move, Rental, Slot } from '../lib/types';
 import { addDays, first, fmt, hm, TIMES } from '../lib/util';
 import { Pick, Sheet, SheetHead, Switch } from '../ui/kit';
 
@@ -20,6 +20,7 @@ export function CourtsPage() {
   const rentals = d.rentals.filter((r) => r.day === day);
   const unplaced = slots.filter((s) => !s.court_id);
   const coach = (id: string) => first(d.coaches.find((c) => c.id === id)?.name || 'Coach');
+  const pending = (s: Slot) => d.moves.some((m: Move) => m.slot_id === s.id && m.status === 'open');
   const people = (s: Slot) => [s.booked_by, ...d.slotParty.filter((p) => p.slot_id === s.id && p.status === 'joined').map((p) => p.player_id)]
     .map((pid) => { const p = d.players.find((x) => x.id === pid); return p ? first(p.own_name || p.name) : ''; }).filter(Boolean).concat(s.guests).join(', ');
   const tapCol = (court: string, e: React.MouseEvent<HTMLDivElement>) => {
@@ -46,7 +47,7 @@ export function CourtsPage() {
             <div className="col" key={c.id} style={{ height: (END - START) * 2 * RH }} onClick={(e) => tapCol(c.id, e)} role="button" tabIndex={0} aria-label={`${c.name}: tap a time to rent it`}>
               {slots.filter((s) => s.court_id === c.id).map((s) => (
                 <div key={s.id} className={'blk sess' + (s.status === 'open' ? ' open' : '')} style={{ top: top(s.start_time), height: (s.duration / 30) * RH - 3 }} onClick={() => setSess(s)} role="button" tabIndex={0}>
-                  <b>{hm(s.start_time)} · {coach(s.coach_id)}</b><small>{s.status === 'open' ? 'Offered, not booked yet' : s.kind === 'group' ? 'Group session' : people(s) || 'Session'}</small>
+                  <b>{hm(s.start_time)} · {coach(s.coach_id)}</b><small>{pending(s) ? 'Move pending · ' : ''}{s.status === 'open' ? 'Offered, not booked yet' : s.kind === 'group' ? 'Group session' : people(s) || 'Session'}</small>
                 </div>
               ))}
               {rentals.filter((r) => r.court_id === c.id).map((r) => (
@@ -61,8 +62,25 @@ export function CourtsPage() {
       {unplaced.length > 0 && <div className="panel"><h3>Sessions without a court</h3>
         {unplaced.map((s) => <div className="uprow" key={s.id}><b>{hm(s.start_time)}</b> {coach(s.coach_id)} · {s.duration} min <span className="muted">· {s.status === 'open' ? 'offered' : people(s)}</span></div>)}
         <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>These were added before courts existed. The coach picks a court when adding new slots.</p></div>}
+      <MovesPanel />
       {rent && <RentalSheet day={day} init={rent} onClose={() => setRent(null)} />}
       {sess && <SessionSheet s={sess} onClose={() => setSess(null)} />}
+    </div>
+  );
+}
+
+// Recent move proposals and how the coach answered.
+function MovesPanel() {
+  const { d } = useDesk();
+  const list = d.moves.slice(0, 8);
+  if (!list.length) return null;
+  const word = { open: 'Waiting for the coach', accepted: 'Accepted', declined: 'Declined', cancelled: 'Withdrawn' } as const;
+  return (
+    <div className="panel"><h3>Moves</h3>
+      {list.map((m) => { const s = d.slots.find((x) => x.id === m.slot_id), c = d.coaches.find((x) => x.id === m.coach_id); return (
+        <div className="uprow" key={m.id}><b>{c ? first(c.name) : 'Coach'}</b> → {fmt(m.to_day)}, {hm(m.to_time)}{m.to_court_id ? `, ${d.courts.find((x) => x.id === m.to_court_id)?.name || ''}` : ''}
+          <div className="muted" style={{ fontSize: 13 }}>{word[m.status]}{!s && m.status === 'open' ? ' · session no longer exists' : ''}</div></div>
+      ); })}
     </div>
   );
 }
@@ -103,15 +121,43 @@ function RentalSheet({ day, init, onClose }: { day: string; init: { r?: Rental; 
 }
 
 function SessionSheet({ s, onClose }: { s: Slot; onClose: () => void }) {
-  const { d } = useDesk();
+  const { d, run, today } = useDesk();
   const c = d.coaches.find((x) => x.id === s.coach_id);
+  const open = d.moves.find((m) => m.slot_id === s.id && m.status === 'open');
   const names = [s.booked_by, ...d.slotParty.filter((p) => p.slot_id === s.id && p.status === 'joined').map((p) => p.player_id)]
     .map((pid) => d.players.find((x) => x.id === pid)).filter(Boolean).map((p) => p!.own_name || p!.name).concat(s.guests.map((g) => g + ' (guest)'));
+  const [day, setDay] = useState(s.day); const [time, setTime] = useState(hm(s.start_time)); const [court, setCourt] = useState(s.court_id || d.courts[0]?.id || '');
+  const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
+  const same = day === s.day && time === hm(s.start_time) && court === s.court_id;
+  const propose = async () => {
+    if (busy || same) return;
+    setBusy(true);
+    const ok = await run(() => supabase.rpc('propose_move', { p_slot: s.id, p_day: day, p_time: time, p_court: court, p_note: note.trim() || null }), `Asked ${c ? first(c.name) : 'the coach'} to confirm the move`);
+    setBusy(false); if (ok) onClose();
+  };
+  const cancel = () => open && run(() => supabase.rpc('cancel_move', { p_id: open.id }), 'Move withdrawn');
+  const courtOf = (id: string | null) => d.courts.find((x) => x.id === id)?.name;
   return (
     <Sheet onClose={onClose} labelledBy="ss-h">
-      <SheetHead id="ss-h" eyebrow={`${fmt(s.day)}, ${hm(s.start_time)} · ${s.duration} min`} title={`${c?.name || 'Coach'}'s session`} onClose={onClose} />
+      <SheetHead id="ss-h" eyebrow={`${fmt(s.day)}, ${hm(s.start_time)} · ${s.duration} min${courtOf(s.court_id) ? ' · ' + courtOf(s.court_id) : ''}`} title={`${c?.name || 'Coach'}'s session`} onClose={onClose} />
       <p className="muted" style={{ margin: 0 }}>{s.status === 'open' ? 'Offered to players, not booked yet.' : s.kind === 'group' ? 'Regular group session.' : names.length ? 'With ' + names.join(', ') : 'Booked.'}</p>
-      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Moving sessions comes in the next step.</p>
+      {open ? (
+        <div className="panel"><h3>Move pending</h3>
+          <p className="muted" style={{ margin: 0 }}>Waiting for {c ? first(c.name) : 'the coach'} to accept {fmt(open.to_day)}, {hm(open.to_time)}{courtOf(open.to_court_id) ? `, ${courtOf(open.to_court_id)}` : ''}.{open.note ? ` Note: ${open.note}` : ''}</p>
+          <div style={{ marginTop: 10 }}><button className="btn sm" onClick={cancel}>Withdraw</button></div>
+        </div>
+      ) : s.day >= today && (
+        <div className="panel"><h3>Move this session</h3><div className="tp">
+          <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>{c ? first(c.name) : 'The coach'} has to accept. The players are told once they do.</p>
+          <div className="row2">
+            <div className="field"><label htmlFor="mv-day">Day</label><input type="date" id="mv-day" value={day} min={today} onChange={(e) => setDay(e.target.value)} /></div>
+            <div className="field"><label htmlFor="mv-time">Start</label><select id="mv-time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select></div>
+          </div>
+          <div className="field"><label htmlFor="mv-court">Court</label><select id="mv-court" value={court} onChange={(e) => setCourt(e.target.value)}>{d.courts.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+          <div className="field"><label htmlFor="mv-note">Reason <span className="help">optional, the coach sees it</span></label><input type="text" id="mv-note" value={note} onChange={(e) => setNote(e.target.value)} /></div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="btn primary" disabled={busy || same} onClick={propose}>Ask to move</button></div>
+        </div></div>
+      )}
     </Sheet>
   );
 }

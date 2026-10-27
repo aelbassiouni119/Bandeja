@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
-import type { Request, Release, Slot } from '../lib/types';
+import type { Move, Request, Release, Slot } from '../lib/types';
 import { addDays, D, first, fmt, fmtDT, hm, short, TIMES, WD, WDL } from '../lib/util';
-import { courtName, inRequest, isWork, nameOf, offState, peopleText, photoOf, reqsOn, requestsOnSlot, seatsTaken, slotLabel, slotsOn } from '../lib/derive';
+import { courtName, groupName, inRequest, isWork, nameOf, offState, peopleText, photoOf, reqsOn, requestsOnSlot, seatsTaken, slotLabel, slotsOn } from '../lib/derive';
 import { Avatar, Sheet, SheetHead } from '../ui/kit';
 
 const baseMonday = (today: string) => { const wd = D(today).getDay(); return addDays(today, wd === 0 ? 1 : 1 - wd); };
@@ -35,6 +35,7 @@ export function CoachCalendar() {
           <button className={'btn' + (drafts.length ? ' primary' : '')} disabled={!drafts.length} onClick={() => setRelOpen(true)}>Release new slots{drafts.length ? ` (${drafts.length})` : ''}</button>
         </div>
       </div>
+      {d.moves.map((m) => <MoveBanner key={m.id} m={m} />)}
       {live.map((r) => <ReleaseBanner key={r.id} r={r} onPost={() => setWa(r)} />)}
       <div className="legend">
         <span><i style={{ borderStyle: 'dashed' }} />Draft</span><span><i />Offered</span>
@@ -181,6 +182,22 @@ function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
         {d.groups.map((g) => <option key={g.id} value={g.id}>Group · {g.name}</option>)}
       </select>
       <div style={{ display: 'flex', gap: 6 }}><button className="btn sm primary" onClick={save}>Add</button><button className="btn sm" onClick={onDone}>Cancel</button></div>
+    </div>
+  );
+}
+
+// The desk wants to move one of my sessions. Accepting moves it and tells the players.
+function MoveBanner({ m }: { m: Move }) {
+  const { d, run } = useApp();
+  const s = d.slots.find((x) => x.id === m.slot_id);
+  const who = s ? (s.kind === 'group' ? groupName(d, s.group_id) || 'Group session' : first(nameOf(d, s.booked_by))) : 'a session';
+  const answer = (ok: boolean) => run(() => supabase.rpc('answer_move', { p_id: m.id, p_accept: ok }), ok ? 'Moved. The players were told.' : 'Declined');
+  return (
+    <div className="banner"><span className="pulse" aria-hidden="true" />
+      <div className="b-body"><b>The desk asks to move {who}{s ? ` from ${fmt(s.day)}, ${hm(s.start_time)}` : ''} to {fmt(m.to_day)}, {hm(m.to_time)}{courtName(d, m.to_court_id) ? `, ${courtName(d, m.to_court_id)}` : ''}</b>
+        <div className="muted" style={{ fontSize: 13.5 }}>{m.note ? m.note + ' · ' : ''}If you accept, everyone in the session gets a notice.</div></div>
+      <button className="btn" onClick={() => answer(false)}>Decline</button>
+      <button className="btn primary" onClick={() => answer(true)}>Accept</button>
     </div>
   );
 }
