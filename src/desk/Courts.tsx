@@ -5,7 +5,8 @@ import type { Move, Rental, Slot } from '../lib/types';
 import { addDays, first, fmt, hm, TIMES } from '../lib/util';
 import { Pick, Sheet, SheetHead, Switch } from '../ui/kit';
 
-const START = 7, END = 23, RH = 28;   // 07:00–23:00, 28px per half hour
+const START = 6, END = 23, RH = 28;   // 06:00–23:00 (TIMES starts at 06:00), 28px per half hour
+const LAST = '22:00';                 // latest start in TIMES
 const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const top = (t: string) => ((mins(t) - START * 60) / 30) * RH;
 
@@ -16,7 +17,7 @@ export function CourtsPage() {
   const [rent, setRent] = useState<{ r?: Rental; court: string; time: string } | null>(null);
   const [sess, setSess] = useState<Slot | null>(null);
   const n = d.courts.length;
-  const slots = d.slots.filter((s) => s.day === day && s.status !== 'draft');
+  const slots = d.slots.filter((s) => s.day === day);
   const rentals = d.rentals.filter((r) => r.day === day);
   const unplaced = slots.filter((s) => !s.court_id);
   const coach = (id: string) => first(d.coaches.find((c) => c.id === id)?.name || 'Coach');
@@ -26,8 +27,8 @@ export function CourtsPage() {
   const tapCol = (court: string, e: React.MouseEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
     const y = e.nativeEvent.offsetY, half = Math.max(0, Math.min((END - START) * 2 - 1, Math.floor(y / RH)));
-    const m = START * 60 + half * 30;
-    setRent({ court, time: `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` });
+    const m = START * 60 + half * 30, t = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    setRent({ court, time: t > LAST ? LAST : t });
   };
   const hours = [...Array(END - START)].map((_, k) => String(START + k).padStart(2, '0') + ':00');
   return (
@@ -46,12 +47,12 @@ export function CourtsPage() {
           {d.courts.map((c) => (
             <div className="col" key={c.id} style={{ height: (END - START) * 2 * RH }} onClick={(e) => tapCol(c.id, e)} role="button" tabIndex={0} aria-label={`${c.name}: tap a time to rent it`}>
               {slots.filter((s) => s.court_id === c.id).map((s) => (
-                <div key={s.id} className={'blk sess' + (s.status === 'open' ? ' open' : '')} style={{ top: top(s.start_time), height: (s.duration / 30) * RH - 3 }} onClick={() => setSess(s)} role="button" tabIndex={0}>
-                  <b>{hm(s.start_time)} · {coach(s.coach_id)}</b><small>{pending(s) ? 'Move pending · ' : ''}{s.status === 'open' ? 'Offered, not booked yet' : s.kind === 'group' ? 'Group session' : people(s) || 'Session'}</small>
+                <div key={s.id} className={'blk sess' + (s.status === 'open' ? ' open' : s.status === 'draft' ? ' draft' : '')} style={{ top: top(s.start_time), height: (s.duration / 30) * RH - 3 }} onClick={() => setSess(s)} onKeyDown={(e) => { if (e.key === 'Enter') setSess(s); }} role="button" tabIndex={0}>
+                  <b>{hm(s.start_time)} · {coach(s.coach_id)}</b><small>{pending(s) ? 'Move pending · ' : ''}{s.status === 'draft' ? 'Draft, not released yet' : s.status === 'open' ? 'Offered, not booked yet' : s.kind === 'group' ? 'Group session' : people(s) || 'Session'}</small>
                 </div>
               ))}
               {rentals.filter((r) => r.court_id === c.id).map((r) => (
-                <div key={r.id} className="blk rent" style={{ top: top(r.start_time), height: (r.duration / 30) * RH - 3 }} onClick={() => setRent({ r, court: r.court_id, time: hm(r.start_time) })} role="button" tabIndex={0}>
+                <div key={r.id} className="blk rent" style={{ top: top(r.start_time), height: (r.duration / 30) * RH - 3 }} onClick={() => setRent({ r, court: r.court_id, time: hm(r.start_time) })} onKeyDown={(e) => { if (e.key === 'Enter') setRent({ r, court: r.court_id, time: hm(r.start_time) }); }} role="button" tabIndex={0}>
                   <b>{hm(r.start_time)} · {r.name}</b><small>Rental{r.paid ? '' : ' · unpaid'}{r.phone ? ` · ${r.phone}` : ''}</small>
                 </div>
               ))}
@@ -60,8 +61,8 @@ export function CourtsPage() {
         </div></div>
       )}
       {unplaced.length > 0 && <div className="panel"><h3>Sessions without a court</h3>
-        {unplaced.map((s) => <div className="uprow" key={s.id}><b>{hm(s.start_time)}</b> {coach(s.coach_id)} · {s.duration} min <span className="muted">· {s.status === 'open' ? 'offered' : people(s)}</span></div>)}
-        <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>These were added before courts existed. The coach picks a court when adding new slots.</p></div>}
+        {unplaced.map((s) => <div className="uprow" key={s.id} role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setSess(s)} onKeyDown={(e) => { if (e.key === 'Enter') setSess(s); }}><b>{hm(s.start_time)}</b> {coach(s.coach_id)} · {s.duration} min <span className="muted">· {s.status === 'open' ? 'offered' : s.status === 'draft' ? 'draft' : people(s)}</span></div>)}
+        <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>Added before courts existed. Tap one to ask the coach to place it.</p></div>}
       <MovesPanel />
       {rent && <RentalSheet day={day} init={rent} onClose={() => setRent(null)} />}
       {sess && <SessionSheet s={sess} onClose={() => setSess(null)} />}
@@ -79,7 +80,7 @@ function MovesPanel() {
     <div className="panel"><h3>Moves</h3>
       {list.map((m) => { const s = d.slots.find((x) => x.id === m.slot_id), c = d.coaches.find((x) => x.id === m.coach_id); return (
         <div className="uprow" key={m.id}><b>{c ? first(c.name) : 'Coach'}</b> → {fmt(m.to_day)}, {hm(m.to_time)}{m.to_court_id ? `, ${d.courts.find((x) => x.id === m.to_court_id)?.name || ''}` : ''}
-          <div className="muted" style={{ fontSize: 13 }}>{word[m.status]}{!s && m.status === 'open' ? ' · session no longer exists' : ''}</div></div>
+          <div className="muted" style={{ fontSize: 13 }}>{word[m.status]}{!s && m.status === 'open' ? ' · session not in this window' : ''}</div></div>
       ); })}
     </div>
   );
@@ -99,7 +100,7 @@ function RentalSheet({ day, init, onClose }: { day: string; init: { r?: Rental; 
     const ok = await run(() => r ? supabase.from('rentals').update(row).eq('id', r.id) : supabase.from('rentals').insert(row), r ? 'Rental saved' : 'Court rented');
     setBusy(false); if (ok) onClose();
   };
-  const del = async () => { if (r && await run(() => supabase.from('rentals').delete().eq('id', r.id), 'Rental removed')) onClose(); };
+  const del = async () => { if (!r || busy) return; setBusy(true); const ok = await run(() => supabase.from('rentals').delete().eq('id', r.id), 'Rental removed'); setBusy(false); if (ok) onClose(); };
   return (
     <Sheet onClose={onClose} labelledBy="rt-h">
       <SheetHead id="rt-h" eyebrow={fmt(day)} title={r ? 'Rental' : 'Rent a court'} onClose={onClose} />
@@ -109,11 +110,11 @@ function RentalSheet({ day, init, onClose }: { day: string; init: { r?: Rental; 
         <div className="field"><label htmlFor="rt-court">Court</label><select id="rt-court" value={court} onChange={(e) => setCourt(e.target.value)}>{d.courts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
         <div className="field"><label htmlFor="rt-time">Start</label><select id="rt-time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select></div>
       </div>
-      <div className="field"><span className="lbl">Length</span><Pick options={[['30', '30 min'], ['60', '60 min'], ['90', '90 min'], ['120', '120 min']]} value={len} onChange={setLen} /></div>
+      <div className="field"><span className="lbl">Length</span><Pick options={[['30', '30 min'], ['60', '60 min'], ['90', '90 min'], ['120', '120 min'], ['180', '3 h'], ['240', '4 h']]} value={len} onChange={setLen} /></div>
       <div className="srow-set"><b>Paid</b><Switch on={paid} label="Paid" onChange={setPaid} /></div>
       <div className="field"><label htmlFor="rt-note">Note <span className="help">optional</span></label><input type="text" id="rt-note" value={note} onChange={(e) => setNote(e.target.value)} /></div>
       <div className="sheet-foot"><div className="r">
-        {r && <button className="btn" onClick={del}>Remove</button>}
+        {r && <button className="btn" disabled={busy} onClick={del}>Remove</button>}
         <button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || name.trim().length < 2} onClick={save}>{r ? 'Save' : 'Rent'}</button>
       </div></div>
     </Sheet>
@@ -135,18 +136,18 @@ function SessionSheet({ s, onClose }: { s: Slot; onClose: () => void }) {
     const ok = await run(() => supabase.rpc('propose_move', { p_slot: s.id, p_day: day, p_time: time, p_court: court, p_note: note.trim() || null }), `Asked ${c ? first(c.name) : 'the coach'} to confirm the move`);
     setBusy(false); if (ok) onClose();
   };
-  const cancel = () => open && run(() => supabase.rpc('cancel_move', { p_id: open.id }), 'Move withdrawn');
+  const cancel = async () => { if (!open || busy) return; setBusy(true); await run(() => supabase.rpc('cancel_move', { p_id: open.id }), 'Move withdrawn'); setBusy(false); };
   const courtOf = (id: string | null) => d.courts.find((x) => x.id === id)?.name;
   return (
     <Sheet onClose={onClose} labelledBy="ss-h">
       <SheetHead id="ss-h" eyebrow={`${fmt(s.day)}, ${hm(s.start_time)} · ${s.duration} min${courtOf(s.court_id) ? ' · ' + courtOf(s.court_id) : ''}`} title={`${c?.name || 'Coach'}'s session`} onClose={onClose} />
-      <p className="muted" style={{ margin: 0 }}>{s.status === 'open' ? 'Offered to players, not booked yet.' : s.kind === 'group' ? 'Regular group session.' : names.length ? 'With ' + names.join(', ') : 'Booked.'}</p>
+      <p className="muted" style={{ margin: 0 }}>{s.status === 'draft' ? 'Draft, not released yet.' : s.status === 'open' ? 'Offered to players, not booked yet.' : s.kind === 'group' ? 'Regular group session.' : names.length ? 'With ' + names.join(', ') : 'Booked.'}</p>
       {open ? (
         <div className="panel"><h3>Move pending</h3>
           <p className="muted" style={{ margin: 0 }}>Waiting for {c ? first(c.name) : 'the coach'} to accept {fmt(open.to_day)}, {hm(open.to_time)}{courtOf(open.to_court_id) ? `, ${courtOf(open.to_court_id)}` : ''}.{open.note ? ` Note: ${open.note}` : ''}</p>
-          <div style={{ marginTop: 10 }}><button className="btn sm" onClick={cancel}>Withdraw</button></div>
+          <div style={{ marginTop: 10 }}><button className="btn sm" disabled={busy} onClick={cancel}>Withdraw</button></div>
         </div>
-      ) : s.day >= today && (
+      ) : s.day >= today && s.status !== 'draft' && (
         <div className="panel"><h3>Move this session</h3><div className="tp">
           <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>{c ? first(c.name) : 'The coach'} has to accept. The players are told once they do.</p>
           <div className="row2">

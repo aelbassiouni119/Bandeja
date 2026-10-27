@@ -24,13 +24,14 @@ insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'c
 insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'cb',current_date+3,'17:30',90,'open',:'c1');   -- ERROR: Anna's session
 insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'cb',current_date+3,'19:00',60,'open',:'c1');   -- ok (back to back)
 insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'cb',current_date+3,'18:00',60,'open',:'c2');   -- ok (other court)
-insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'cb',current_date+3,'18:30',60,'draft',:'c1');  -- ok (draft)
-update slots set status = 'open' where coach_id = :'cb' and start_time = '18:30' and court_id = :'c1';                        -- ERROR: Anna's session
+insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'cb',current_date+3,'18:30',60,'draft',:'c1');  -- ERROR: Anna's session (drafts count too)
+insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'cb',current_date+3,'21:00',60,'draft',:'c1');  -- ok
 select '2 bruno slots' t, count(*) from slots where coach_id = :'cb';                                          -- 3
 reset role;
 -- 3. the desk rents courts
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
 insert into rentals (court_id,day,start_time,duration,name,phone) values (:'c1',current_date+3,'18:30',60,'Meier','+41');    -- ERROR: Anna's or Bruno's session
+insert into rentals (court_id,day,start_time,duration,name,phone) values (:'c1',current_date+3,'21:00',60,'Meier','+41');    -- ERROR: Bruno's session (a draft blocks rentals)
 insert into rentals (court_id,day,start_time,duration,name,phone) values (:'c1',current_date+3,'20:00',60,'Meier','+41');    -- ok
 insert into rentals (court_id,day,start_time,duration,name) values (:'c1',current_date+3,'20:30',60,'Keller');               -- ERROR: a rental (Meier)
 select '3 rentals' t, count(*) from rentals;                                                                   -- 1
@@ -40,7 +41,7 @@ reset role;
 -- 4. a coach can't book over a rental, but sees it
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'ca',current_date+3,'20:00',60,'open',:'c1');   -- ERROR: a rental (Meier)
-select '4 coach sees rental' t, count(*) from rentals;                                                         -- 1
+select '4 coach sees rentals' t, count(*) from rentals;                                                       -- 0 (names and phones are the desk's)
 insert into rentals (court_id,day,start_time,duration,name) values (:'c2',current_date+3,'21:00',60,'X');                     -- ERROR (rls)
 reset role;
 -- 5. accepting an off-calendar request puts the session on the chosen court, and clashes are refused
@@ -58,4 +59,5 @@ reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 select '6 lena sees courts' t, count(*) from courts;                                                          -- 5
 select '6 lena sees rentals' t, count(*) from rentals;                                                        -- 0
+select '6 anon cannot accept' t, has_function_privilege('anon', 'public.accept_requests(uuid[], uuid)', 'execute') as ok;  -- false
 reset role;

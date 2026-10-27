@@ -131,12 +131,14 @@ function SlotRequestsSheet({ slot, onClose }: { slot: Slot; onClose: () => void 
 }
 
 // Which court a confirmed off-calendar session goes on.
-function CourtSheet({ n, onPick, onClose }: { n: number; onPick: (cid: string) => void; onClose: () => void }) {
+function CourtSheet({ n, onPick, onClose }: { n: number; onPick: (cid: string) => Promise<void>; onClose: () => void }) {
   const { d } = useApp();
+  const [busy, setBusy] = useState(false);
+  const pick = async (cid: string) => { if (busy) return; setBusy(true); await onPick(cid); setBusy(false); };
   return (
     <Sheet onClose={onClose} labelledBy="ct-h">
       <SheetHead id="ct-h" eyebrow={n > 1 ? `${n} sessions` : 'Confirm'} title="Which court?" onClose={onClose} />
-      <div className="pick">{d.courts.map((c) => <button key={c.id} type="button" aria-pressed={c.id === d.coach.last_court_id} onClick={() => onPick(c.id)}>{c.name}</button>)}</div>
+      <div className="pick">{d.courts.map((c) => <button key={c.id} type="button" disabled={busy} aria-pressed={c.id === d.coach.last_court_id} onClick={() => pick(c.id)}>{c.name}</button>)}</div>
       {!d.courts.length && <p className="empty">No courts set up yet.</p>}
     </Sheet>
   );
@@ -190,14 +192,15 @@ function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
 function MoveBanner({ m }: { m: Move }) {
   const { d, run } = useApp();
   const s = d.slots.find((x) => x.id === m.slot_id);
-  const who = s ? (s.kind === 'group' ? groupName(d, s.group_id) || 'Group session' : first(nameOf(d, s.booked_by))) : 'a session';
-  const answer = (ok: boolean) => run(() => supabase.rpc('answer_move', { p_id: m.id, p_accept: ok }), ok ? 'Moved. The players were told.' : 'Declined');
+  const [busy, setBusy] = useState(false);
+  const who = !s ? 'a session' : s.kind === 'group' ? groupName(d, s.group_id) || 'the group session' : s.booked_by ? `the session with ${first(nameOf(d, s.booked_by))}` : 'the offered slot';
+  const answer = async (ok: boolean) => { if (busy) return; setBusy(true); await run(() => supabase.rpc('answer_move', { p_id: m.id, p_accept: ok }), ok ? 'Moved. The players were told.' : 'Declined'); setBusy(false); };
   return (
     <div className="banner"><span className="pulse" aria-hidden="true" />
       <div className="b-body"><b>The desk asks to move {who}{s ? ` from ${fmt(s.day)}, ${hm(s.start_time)}` : ''} to {fmt(m.to_day)}, {hm(m.to_time)}{courtName(d, m.to_court_id) ? `, ${courtName(d, m.to_court_id)}` : ''}</b>
         <div className="muted" style={{ fontSize: 13.5 }}>{m.note ? m.note + ' · ' : ''}If you accept, everyone in the session gets a notice.</div></div>
-      <button className="btn" onClick={() => answer(false)}>Decline</button>
-      <button className="btn primary" onClick={() => answer(true)}>Accept</button>
+      <button className="btn" disabled={busy} onClick={() => answer(false)}>Decline</button>
+      <button className="btn primary" disabled={busy} onClick={() => answer(true)}>Accept</button>
     </div>
   );
 }

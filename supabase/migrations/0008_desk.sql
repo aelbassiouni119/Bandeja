@@ -73,14 +73,14 @@ begin
   if exists (select 1 from players where email = em) then
     raise exception 'That email belongs to a player. One email is either a coach or a player.';
   end if;
-  if exists (select 1 from coach_admins where email = em) or exists (select 1 from venue_admins where email = em) then
-    raise exception 'That email already helps run a coach account.';
-  end if;
+  if exists (select 1 from venue_admins where email = em) then raise exception 'That email belongs to the desk.'; end if;
+  if exists (select 1 from coach_admins where email = em) then raise exception 'That email already helps run a coach account.'; end if;
   select id into uid from auth.users where lower(email) = em and email_confirmed_at is not null;
   insert into coaches (email, name, user_id, invited_by) values (em, trim(p_name), uid, referrer) returning id into cid;
   perform public.seed_coach_defaults(cid);
   return cid;
 end $$;
 
+revoke execute on function public.is_venue_admin() from public, anon;
 grant execute on function public.is_venue_admin() to authenticated;
 revoke execute on function public.link_venue_admin_on_insert() from public, anon, authenticated;

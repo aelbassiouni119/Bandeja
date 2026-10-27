@@ -27,18 +27,17 @@ create table public.rentals (
   created_at timestamptz not null default now()
 );
 alter table public.rentals enable row level security;
-create policy rentals_desk  on public.rentals for all    to authenticated using (public.is_venue_admin()) with check (public.is_venue_admin());
-create policy rentals_coach on public.rentals for select to authenticated using (exists (select 1 from public.my_coach_ids()));
+create policy rentals_desk on public.rentals for all    to authenticated using (public.is_venue_admin()) with check (public.is_venue_admin());
 grant select, insert, update, delete on public.rentals to authenticated;
 
 -- ---------------------------------------------------------------- the clash rule
--- What is on this court at this time, or null: "Hassan's session" / "a rental (Meier)".
+-- What is on this court at this time, or null: "Hassan's session" / "a rental (Meier)". Drafts count: they are the coach's plan.
 create or replace function public.court_busy(p_court uuid, p_day date, p_start time, p_duration int, p_skip_slot uuid default null, p_skip_rental uuid default null)
 returns text language sql stable security definer set search_path = public as $$
   select x from (
     select split_part(c.name, ' ', 1) || '''s session' as x
     from slots s join coaches c on c.id = s.coach_id
-    where s.court_id = p_court and s.day = p_day and s.status in ('open','booked') and (p_skip_slot is null or s.id <> p_skip_slot)
+    where s.court_id = p_court and s.day = p_day and (p_skip_slot is null or s.id <> p_skip_slot)
       and s.start_time < p_start + make_interval(mins => p_duration) and p_start < s.start_time + make_interval(mins => s.duration)
     union all
     select 'a rental (' || r.name || ')'
@@ -52,7 +51,7 @@ create or replace function public.guard_slot_court() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare who text;
 begin
-  if new.court_id is not null and new.status in ('open','booked') then
+  if new.court_id is not null then
     who := public.court_busy(new.court_id, new.day, new.start_time, new.duration, new.id, null);
     if who is not null then raise exception 'That court is taken then by %.', who; end if;
   end if;
@@ -134,7 +133,13 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- grants
+revoke execute on function public.accept_requests(uuid[], uuid) from public, anon;
 grant execute on function public.accept_requests(uuid[], uuid) to authenticated;
+do $$ begin
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'rentals') then
+    execute 'alter publication supabase_realtime add table public.rentals';
+  end if;
+end $$;
 revoke execute on function public.court_busy(uuid, date, time, int, uuid, uuid) from public, anon, authenticated;
 revoke execute on function public.guard_slot_court() from public, anon, authenticated;
 revoke execute on function public.guard_rental() from public, anon, authenticated;

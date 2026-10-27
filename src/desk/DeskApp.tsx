@@ -13,7 +13,7 @@ export function DeskApp() {
   const { d } = useDesk();
   return (
     <Shell section="Desk" me={{ name: d.me.name, photo: null, sub: d.me.email, to: '/settings' }} nav={[
-      { to: '/calendar', label: 'Courts', icon: 'calendar' },
+      { to: '/calendar', label: 'Courts', icon: 'calendar', badge: d.moves.filter((m) => m.status === 'open').length },
       { to: '/coaches', label: 'Coaches', icon: 'players' },
       { to: '/customers', label: 'Customers', icon: 'groups' },
       { to: '/tournaments', label: 'Tournaments', icon: 'asks' },

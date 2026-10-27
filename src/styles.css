@@ -302,11 +302,12 @@ details.guide p{margin:10px 0 0;color:var(--muted);font-size:13.5px}
 .cg .hd{position:sticky;top:0;z-index:2;background:var(--surface);border-bottom:1px solid var(--line);padding:8px 6px;font-size:12.5px;font-weight:650;text-align:center}
 .cg .gut{font-family:var(--f-mono);font-size:11px;color:var(--muted);text-align:right;padding-right:6px;border-right:1px solid var(--line)}
 .cg .gut span{display:block;height:var(--rh);line-height:1;transform:translateY(-6px)}
-.cg .col{position:relative;border-right:1px solid var(--line);background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--rh) - 1px),var(--line) calc(var(--rh) - 1px),var(--line) var(--rh));cursor:pointer}
+.cg .col{position:relative;overflow:hidden;border-right:1px solid var(--line);background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--rh) - 1px),var(--line) calc(var(--rh) - 1px),var(--line) var(--rh));cursor:pointer}
 .cg .col:last-child{border-right:0}
 .cg .blk{position:absolute;left:3px;right:3px;border-radius:6px;padding:4px 6px;font-size:12px;line-height:1.25;overflow:hidden;cursor:pointer;border:1px solid var(--line);background:var(--bg)}
 .cg .blk.sess{background:var(--raise);border-color:var(--raise)}
 .cg .blk.open{border-style:dashed;background:var(--bg)}
+.cg .blk.draft{border-style:dashed;background:var(--bg);color:var(--muted)}
 .cg .blk.rent{border-left:3px solid var(--accent)}
 .cg .blk b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cg .blk small{color:var(--muted);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -479,7 +480,7 @@ details.guide{border-radius:var(--r)}
   .tab-ind{display:none}
   .as{order:2;margin-top:auto;flex-direction:column;align-items:stretch;gap:6px;padding:0 4px}
   .as select{width:100%}
-  .seg{order:3;margin-top:10px;display:grid;grid-template-columns:1fr 1fr}
+  .seg{order:3;margin-top:10px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
   .as:not([hidden])+.seg{margin-top:10px}
   .as[hidden]+.seg{margin-top:auto}
   main{margin-left:248px;max-width:1240px;padding:36px 44px 80px}

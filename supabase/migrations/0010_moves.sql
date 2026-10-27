@@ -31,6 +31,8 @@ begin
   if s.id is null then raise exception 'That session no longer exists.'; end if;
   if s.status = 'draft' then raise exception 'That slot is still a draft.'; end if;
   if p_day is null or p_time is null or p_court is null then raise exception 'Pick a day, a time and a court.'; end if;
+  if (s.day + s.start_time) < public.coach_now(s.coach_id) then raise exception 'That session is already over.'; end if;
+  if (p_day + p_time) < public.coach_now(s.coach_id) then raise exception 'Pick a time that is still ahead.'; end if;
   if s.day = p_day and s.start_time = p_time and s.court_id = p_court then raise exception 'That is where the session already is.'; end if;
   who := public.court_busy(p_court, p_day, p_time, s.duration, s.id, null);
   if who is not null then raise exception 'That court is taken then by %.', who; end if;
@@ -54,10 +56,16 @@ begin
   select * into s from slots where id = m.slot_id for update;
   who := public.court_busy(m.to_court_id, m.to_day, m.to_time, s.duration, s.id, null);
   if who is not null then raise exception 'That court is now taken by %. Ask the desk for another time.', who; end if;
-  if exists (select 1 from slots x where x.coach_id = s.coach_id and x.day = m.to_day and x.start_time = m.to_time and x.id <> s.id) then
-    raise exception 'You already have a session at that time.';
+  if m.to_court_id is null then raise exception 'That court no longer exists. Ask the desk for another one.'; end if;
+  if exists (select 1 from slots x where x.coach_id = s.coach_id and x.day = m.to_day and x.id <> s.id
+             and x.start_time < m.to_time + make_interval(mins => s.duration) and m.to_time < x.start_time + make_interval(mins => x.duration)) then
+    raise exception 'You already have a session then.';
   end if;
   update slots set day = m.to_day, start_time = m.to_time, court_id = m.to_court_id where id = s.id;
+  -- open requests for this slot move with it, and the people who asked are told
+  update booking_requests set day = m.to_day, start_time = m.to_time where slot_id = s.id and status = 'open';
+  perform public.notify(s.coach_id, array(select x from booking_requests r, unnest(public.request_everyone(r.id)) x where r.slot_id = s.id and r.status = 'open'),
+    'moved', 'The time you requested moved to ' || public.when_text(m.to_day, m.to_time) || '. Your request moved with it.', 'slot', s.id);
   insert into work_days (coach_id, day) values (s.coach_id, m.to_day) on conflict do nothing;
   update moves set status = 'accepted', answered_at = now() where id = m.id;
   -- tell everyone in the session
@@ -77,6 +85,7 @@ begin
   update moves set status = 'cancelled', answered_at = now() where id = p_id and status = 'open';
 end $$;
 
+revoke execute on function public.propose_move(uuid, date, time, uuid, text), public.answer_move(uuid, boolean), public.cancel_move(uuid) from public, anon;
 grant execute on function public.propose_move(uuid, date, time, uuid, text) to authenticated;
 grant execute on function public.answer_move(uuid, boolean) to authenticated;
 grant execute on function public.cancel_move(uuid) to authenticated;

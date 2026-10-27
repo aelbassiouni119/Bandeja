@@ -99,20 +99,22 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
 }
 
 async function loadDesk(uid: string, views: View[]): Promise<DeskData> {
-  const since = addDays(todayIn('Europe/Zurich'), -28);
-  const [user, coaches, players, courts, slots, slotParty, rentals, moves] = await Promise.all([
+  // one week back, nine weeks ahead; the desk looks at days, not history
+  const today = todayIn('Europe/Zurich'), from = addDays(today, -7), to = addDays(today, 63);
+  const [user, coaches, players, courts, slots, rentals, moves] = await Promise.all([
     supabase.auth.getUser().then((r) => r.data.user),
     must<Coach[]>(supabase.from('coaches').select('*').order('created_at')),
     must<Player[]>(supabase.from('players').select('*').order('name')),
     must<DeskData['courts']>(supabase.from('courts').select('id,name').order('name')),
-    must<Slot[]>(supabase.from('slots').select('*').gte('day', since)),
-    must<DeskData['slotParty']>(supabase.from('slot_party').select('*')),
-    must<DeskData['rentals']>(supabase.from('rentals').select('*').gte('day', since)),
+    must<Slot[]>(supabase.from('slots').select('*').gte('day', from).lte('day', to)),
+    must<DeskData['rentals']>(supabase.from('rentals').select('*').gte('day', from).lte('day', to)),
     must<DeskData['moves']>(supabase.from('moves').select('*').order('created_at', { ascending: false }).limit(100)),
   ]);
+  const ids = slots.map((s) => s.id);
+  const slotParty = ids.length ? must<DeskData['slotParty']>(supabase.from('slot_party').select('*').in('slot_id', ids)) : Promise.resolve([] as DeskData['slotParty']);
   void uid;
   return { role: 'desk', views, me: { name: 'Desk', email: user?.email || '' }, coaches: coaches.map((c) => ({ ...c, band_step: Number(c.band_step) })),
-    players: players.map((p) => ({ ...p, level: Number(p.level) })), courts, slots, slotParty, rentals, moves };
+    players: players.map((p) => ({ ...p, level: Number(p.level) })), courts, slots, slotParty: await slotParty, rentals, moves };
 }
 
 export function DataProvider({ initial, uid, view, setView, children }: { initial: AnyData; uid: string; view: View; setView: (v: View) => void; children: ReactNode }) {
