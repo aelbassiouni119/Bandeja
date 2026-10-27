@@ -27,6 +27,10 @@ async function must<T>(p: PromiseLike<{ data: unknown; error: unknown }>): Promi
   if (error) throw error;
   return (data ?? []) as T;
 }
+// for tables/functions from a migration that may not be applied yet: the app keeps working without them
+async function maybe<T>(p: PromiseLike<{ data: unknown; error: unknown }>, fallback: T): Promise<T> {
+  try { const { data, error } = await p; return error ? fallback : ((data ?? fallback) as T); } catch { return fallback; }
+}
 
 export type LoadResult = { kind: 'ok'; data: AnyData } | { kind: 'none' };
 
@@ -36,7 +40,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
   const [coachIds, mine, isDesk] = await Promise.all([
     must<string[]>(supabase.rpc('my_coach_ids')),
     must<Player[]>(supabase.from('players').select('*').eq('user_id', uid)),
-    must<boolean>(supabase.rpc('is_venue_admin')).then((v) => v === true),
+    maybe<boolean>(supabase.rpc('is_venue_admin'), false).then((v) => v === true),
   ]);
   const coachRows = coachIds.length ? await must<Coach[]>(supabase.from('coaches').select('*').in('id', coachIds).order('created_at').order('id')) : [];
   const asPlayer = coachRows.length ? mine.find((p) => p.coach_id === coachRows[0].id) : mine[0];
@@ -80,8 +84,8 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
     must<{ day: string; n: number }[]>(supabase.rpc('day_request_counts', { p_from: today, p_to: addDays(today, 21) })),
     role === 'player' ? must<Data['notifications']>(supabase.from('notifications').select('*').eq('player_id', me!.id).order('created_at', { ascending: false }).limit(50)) : Promise.resolve([]),
     role === 'coach' ? must<InvitedCoach[]>(supabase.from('invited_coaches').select('*').eq('invited_by', cid).order('created_at')) : Promise.resolve([] as InvitedCoach[]),
-    must<Data['courts']>(supabase.from('courts').select('id,name').order('name')),
-    role === 'coach' ? must<Data['moves']>(supabase.from('moves').select('*').eq('coach_id', cid).eq('status', 'open')) : Promise.resolve([] as Data['moves']),
+    maybe<Data['courts']>(supabase.from('courts').select('id,name').order('name'), []),
+    role === 'coach' ? maybe<Data['moves']>(supabase.from('moves').select('*').eq('coach_id', cid).eq('status', 'open'), []) : Promise.resolve([] as Data['moves']),
   ]);
   const num = (v: unknown) => Number(v);
   return {
