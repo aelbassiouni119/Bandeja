@@ -28,6 +28,8 @@ select public.create_coach('hassouniko259@yahoo.com', 'Hassan Hamdy');
 ```
 This creates the coach with Hassan's level test and a short starter list of review options (all editable in Settings). Then the coach opens the app, taps **Create an account** with that email, confirms it, and signs in.
 
+Only the first coach is made this way. Further coaches are invited by an existing coach from **Settings → Coaches** (name + email, then a message to send them). Each coach gets a separate calendar, players and groups. One email is either a coach or a player, and a player belongs to one coach.
+
 ### 4. Deploy on Vercel
 1. vercel.com → **Add New → Project** → import this GitHub repo. Framework preset: **Vite** (detected).
 2. Environment variables:
@@ -57,6 +59,7 @@ npm run dev
 ```
 
 ## How it's built
+- `supabase/migrations/0004_coach_referrals.sql` — `invite_coach`, the one-role-per-email rule on `players`, and the `invited_coaches` view.
 - `supabase/migrations/0003_requests.sql` — request-based booking (players request, the coach confirms one request per slot and the others are told), open group sessions that players can join or the coach can fill, and the `notifications` table written only by those functions.
 - `supabase/migrations/0002_admins.sql` — `coach_admins`: extra logins that act as a coach (see step 5).
 - `supabase/migrations/0001_init.sql` — tables, row level security, booking functions (`book_slot`, `request_session`, `respond_invite`, `accept_requests`, `release_slots`), account linking, photo storage rules.
@@ -64,7 +67,7 @@ npm run dev
   - Coach-only notes live in `review_private`, which players can never read.
   - Players see other players only as name + photo through the `player_cards` view: everyone of the same coach who allows invites, plus people in a shared session.
 - `supabase/tests/` — stubs and behaviour tests, run on plain Postgres (e.g. a `postgres:16` Docker container):
-  `psql < supabase_stubs.sql`, then each migration in order, then `rls_test.sql`, `admins_test.sql` and `requests_test.sql` on a fresh database each. The expected results are in the comments.
+  `supabase/tests/fresh.sh <test>.sql` recreates a database in a `bandeja_pg` container (`docker run -d --name bandeja_pg -e POSTGRES_PASSWORD=pg postgres:16`), applies the stubs and every migration, and runs `rls_test.sql`, `admins_test.sql`, `requests_test.sql` or `coaches_test.sql`. The expected results are in the comments.
 - `src/lib/store.tsx` — loads everything the signed-in person may see; `src/lib/derive.ts` combines it.
 - `src/coach/*`, `src/player/*` — the two sides of the app. `src/styles.css` — design tokens, dark and light themes.
 

@@ -94,9 +94,12 @@ function AddPlayer({ onClose }: { onClose: () => void }) {
 export function inviteText(name: string, email: string, coach: string) {
   return `Hi ${first(name)}! I've added you to Bandeja, where you'll find your session reviews, level and bookings with me.\n\n1. Open ${window.location.origin}\n2. Tap "Create an account" and use ${email}\n3. On your phone, add it to your home screen (Share → Add to Home Screen on iPhone, menu → Install app on Android).\n\n${coach}`;
 }
-export function InviteSheet({ name, email, onClose, title }: { name: string; email: string; onClose: () => void; title?: string }) {
+export function coachInviteText(name: string, email: string, by: string) {
+  return `Hi ${first(name)}! I've added you as a coach on Bandeja. You get your own calendar, players and session reviews.\n\n1. Open ${window.location.origin}\n2. Tap "Create an account" and use ${email}\n3. Add your players from the Players tab.\n\n${by}`;
+}
+export function InviteSheet({ name, email, onClose, title, text: given }: { name: string; email: string; onClose: () => void; title?: string; text?: string }) {
   const { d, toast } = useApp();
-  const text = inviteText(name, email, first(d.coach.name));
+  const text = given ?? inviteText(name, email, first(d.coach.name));
   const copy = () => { navigator.clipboard?.writeText(text).then(() => toast('Copied. Paste it into WhatsApp or a text.'), () => toast('Select the text and copy it')); };
   return (
     <Sheet onClose={onClose} labelledBy="inv-h">
