@@ -7,7 +7,7 @@
 - Coaches pick the court when adding a slot. Five courts.
 - Session moves need the coach's acceptance only; players are informed after.
 - Rentals record name, phone, court, time, length, paid yes/no, note. No account for the renter.
-- Moving a player between coaches: **not now** (handoff note: decide what happens to history and open bookings).
+- The desk never moves a player between coaches. Customers are read only.
 
 ## Part 1 — role and Desk view (migration 0008)
 - `venue_admins (id, email unique lower, user_id unique null, created_at)`; RLS: a venue admin may read the table; nobody writes from the app. `link_auth_user` and an insert trigger link `user_id` by confirmed email (same as coach_admins). SQL-editor only: `add_venue_admin(p_email)`.
@@ -34,4 +34,4 @@
 - Notification kind `moved`.
 
 ## Not now
-Player transfer between coaches (handoff note), request-to-become-admin flow, tournaments, desk creating coaching sessions, payments beyond a paid flag.
+Request-to-become-admin flow, tournaments, desk creating coaching sessions, payments beyond a paid flag.
