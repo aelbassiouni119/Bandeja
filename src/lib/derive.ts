@@ -134,3 +134,10 @@ export function pendingReviews(d: Data, nowKey: string, today: string) {
     return { slot: s, people, todo };
   }).filter((x) => x.todo.length && x.people.length).sort((a, b) => slotKey(b.slot).localeCompare(slotKey(a.slot)));
 }
+
+// ---------- court availability (times only, from court_busy_times)
+const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+export const courtFree = (d: Data, courtId: string, day: string, time: string, len: number) =>
+  !d.busy.some((b) => b.court_id === courtId && b.day === day && mins(b.start_time) < mins(time) + len && mins(time) < mins(b.start_time) + b.duration);
+// is any court free at this time?
+export const anyCourtFree = (d: Data, day: string, time: string, len: number) => d.courts.some((c) => courtFree(d, c.id, day, time, c ? len : len));

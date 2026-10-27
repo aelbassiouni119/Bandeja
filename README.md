@@ -61,6 +61,7 @@ npm run dev
 ```
 
 ## How it's built
+- `supabase/migrations/0011_availability.sql` — `court_busy_times` view: taken times per court, no names, for the Courts timetable coaches and players open before booking.
 - `supabase/migrations/0010_moves.sql` — `moves`: the desk proposes a new day/time/court for a session, the coach accepts or declines (`propose_move`, `answer_move`, `cancel_move`); players get a `moved` notice.
 - `supabase/migrations/0009_courts.sql` — five courts, `slots.court_id`, `rentals` (walk-in customers, desk only), one clash rule per court (`court_busy`), `accept_requests(p_ids, p_court)`.
 - `supabase/migrations/0008_desk.sql` — the desk role: `venue_admins`, `is_venue_admin()`, read policies for coaches/players/sessions (never reviews or notes), desk may invite coaches. Add one with `select public.add_venue_admin('desk@email.com');` in the SQL editor.

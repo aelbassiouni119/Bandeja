@@ -3,7 +3,8 @@ import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Move, Request, Release, Slot } from '../lib/types';
 import { addDays, D, first, fmt, fmtDT, hm, short, TIMES, WD, WDL } from '../lib/util';
-import { courtName, groupName, inRequest, isWork, nameOf, offState, peopleText, photoOf, reqsOn, requestsOnSlot, seatsTaken, slotLabel, slotsOn } from '../lib/derive';
+import { anyCourtFree, courtFree, courtName, groupName, inRequest, isWork, nameOf, offState, peopleText, photoOf, reqsOn, requestsOnSlot, seatsTaken, slotLabel, slotsOn } from '../lib/derive';
+import { CourtsSheet } from '../ui/CourtsSheet';
 import { Avatar, Sheet, SheetHead } from '../ui/kit';
 
 const baseMonday = (today: string) => { const wd = D(today).getDay(); return addDays(today, wd === 0 ? 1 : 1 - wd); };
@@ -13,6 +14,7 @@ export function CoachCalendar() {
   const [off, setOff] = useState(0);
   const [adding, setAdding] = useState<string | null>(null);
   const [relOpen, setRelOpen] = useState(false);
+  const [courts, setCourts] = useState(false);
   const [wa, setWa] = useState<Release | null>(null);
   const start = addDays(baseMonday(today), 7 * off), days = [...Array(7)].map((_, k) => addDays(start, k));
   const drafts = d.slots.filter((s) => s.status === 'draft');
@@ -32,6 +34,7 @@ export function CoachCalendar() {
             <span className="rng">{short(days[0])} – {short(days[6])}</span>
             <button className="icon-btn" aria-label="Next week" onClick={() => { setOff(off + 1); setAdding(null); }}>›</button>
           </div>
+          <button className="btn" onClick={() => setCourts(true)}>Courts</button>
           <button className={'btn' + (drafts.length ? ' primary' : '')} disabled={!drafts.length} onClick={() => setRelOpen(true)}>Release new slots{drafts.length ? ` (${drafts.length})` : ''}</button>
         </div>
       </div>
@@ -44,6 +47,7 @@ export function CoachCalendar() {
         <span><i style={{ background: 'repeating-linear-gradient(135deg,var(--surface) 0 3px,var(--bg) 3px 6px)' }} />Off day</span>
       </div>
       <div className="week">{days.map((day) => <DayCol key={day} day={day} adding={adding === day} setAdding={setAdding} toggle={() => toggleDay(day)} />)}</div>
+      {courts && <CourtsSheet onClose={() => setCourts(false)} />}
       {relOpen && <ReleaseSheet onClose={() => setRelOpen(false)} />}
       {wa && <WhatsAppSheet r={wa} onClose={() => setWa(null)} />}
     </div>
@@ -176,9 +180,10 @@ function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
   }
   return (
     <div className="dadd">
-      <select aria-label="Start time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => <option key={t} disabled={taken.includes(t)}>{t}</option>)}</select>
+      <select aria-label="Start time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => { const free = !court || courtFree(d, court, day, t, Number(len)); return <option key={t} disabled={taken.includes(t) || !free}>{t}{free ? '' : ' · taken'}</option>; })}</select>
       <select aria-label="Length" value={len} onChange={(e) => setLen(e.target.value)}>{['60', '90', '120'].map((v) => <option key={v} value={v}>{v} min</option>)}</select>
-      <select aria-label="Court" value={court} onChange={(e) => setCourt(e.target.value)}>{d.courts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+      <select aria-label="Court" value={court} onChange={(e) => setCourt(e.target.value)}>{d.courts.map((c) => { const free = courtFree(d, c.id, day, time, Number(len)); return <option key={c.id} value={c.id}>{c.name}{free ? '' : ' · taken'}</option>; })}</select>
+      {!anyCourtFree(d, day, time, Number(len)) && <span className="muted" style={{ fontSize: 12 }}>Every court is taken at {time}.</span>}
       <select aria-label="Session type" value={kind} onChange={(e) => setKind(e.target.value)}>
         <option value="private">Private · players can request it</option>
         {d.groups.map((g) => <option key={g.id} value={g.id}>Group · {g.name}</option>)}

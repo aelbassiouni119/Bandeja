@@ -61,3 +61,9 @@ select '6 lena sees courts' t, count(*) from courts;                            
 select '6 lena sees rentals' t, count(*) from rentals;                                                        -- 0
 select '6 anon cannot accept' t, has_function_privilege('anon', 'public.accept_requests(uuid[], uuid)', 'execute') as ok;  -- false
 reset role;
+-- 7. everyone signed in sees busy times, nobody sees names
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select '7 lena busy times' t, count(*) from court_busy_times where day = current_date+3;                     -- 7 (6 sessions + 1 rental)
+select '7 kinds' t, string_agg(distinct kind, ',') from court_busy_times;                                      -- rental,session
+reset role;
+select '7 anon blocked' t, has_table_privilege('anon', 'public.court_busy_times', 'select') as ok;             -- false

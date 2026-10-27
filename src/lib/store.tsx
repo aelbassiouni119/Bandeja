@@ -63,7 +63,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
   const cid = coach.id, today = todayIn(coach.timezone || 'Europe/Zurich'), since = addDays(today, -28);
   const q = <T,>(table: string, cols = '*') => must<T[]>(supabase.from(table).select(cols).eq('coach_id', cid));
   const [players, cards, history, groups, members, skills, options, workDays, releases, slots, slotParty, requests, reqParty,
-    reviews, reviewPrivate, assessments, asks, counts, notifications, invitedCoaches, courts, moves] = await Promise.all([
+    reviews, reviewPrivate, assessments, asks, counts, notifications, invitedCoaches, courts, moves, busy] = await Promise.all([
     role === 'coach' ? q<Player>('players') : Promise.resolve([me!]),
     q<Data['cards'][number]>('player_cards'),
     q<Data['history'][number]>('level_history'),
@@ -86,6 +86,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
     role === 'coach' ? must<InvitedCoach[]>(supabase.from('invited_coaches').select('*').eq('invited_by', cid).order('created_at')) : Promise.resolve([] as InvitedCoach[]),
     maybe<Data['courts']>(supabase.from('courts').select('id,name').order('name'), []),
     role === 'coach' ? maybe<Data['moves']>(supabase.from('moves').select('*').eq('coach_id', cid).eq('status', 'open'), []) : Promise.resolve([] as Data['moves']),
+    maybe<Data['busy']>(supabase.from('court_busy_times').select('*').gte('day', today).lte('day', addDays(today, 42)), []),
   ]);
   const num = (v: unknown) => Number(v);
   return {
@@ -97,7 +98,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
       workDays: workDays.map((w) => w.day), releases, slots, slotParty, requests, reqParty, reviews, reviewPrivate,
       assessments: assessments.map((a) => ({ ...a, level: num(a.level) })), asks,
       dayCounts: Object.fromEntries(counts.map((c) => [c.day, c.n])),
-      notifications, invitedCoaches, courts, moves,
+      notifications, invitedCoaches, courts, moves, busy,
     },
   };
 }

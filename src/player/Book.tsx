@@ -3,8 +3,9 @@ import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Request, Slot } from '../lib/types';
 import { addDays, D, first, fmt, fmtDT, hm, short, TIMES, WD, WDL, weekOf } from '../lib/util';
-import { courtName, groupName, inPriority, isWork, limitHit, matesOf, myRequestFor, nameOf, offState, openGroupRequests, partyText, photoOf, releaseOf, reqParty, seatsTaken, slotKey, slotParty, upcomingFor, weekUsed } from '../lib/derive';
+import { anyCourtFree, courtName, groupName, inPriority, isWork, limitHit, matesOf, myRequestFor, nameOf, offState, openGroupRequests, partyText, photoOf, releaseOf, reqParty, seatsTaken, slotKey, slotParty, upcomingFor, weekUsed } from '../lib/derive';
 import { Avatar, Pick, Sheet, SheetHead } from '../ui/kit';
+import { CourtsSheet } from '../ui/CourtsSheet';
 
 type Party = { party: string[]; guests: string[] };
 
@@ -102,6 +103,7 @@ export function BookPage() {
   const { d, today, nowKey, run } = useApp();
   const me = d.me!.id, c = d.coach;
   const [booking, setBooking] = useState<Slot | null>(null);
+  const [courts, setCourts] = useState(false);
   const og = openGroupRequests(d, me, nowKey);
   const open = d.slots.filter((s) => s.status === 'open' && slotKey(s) > nowKey).sort((a, b) => slotKey(a).localeCompare(slotKey(b)));
   const days = [...new Set(open.map((s) => s.day))];
@@ -136,7 +138,7 @@ export function BookPage() {
                   : <button className="btn sm primary" onClick={() => run(() => supabase.rpc('join_group_request', { p_id: r.id }), `You're in. ${first(c.name)} still has to confirm.`)}>Join</button>}
               </div>); })}
           </div>}
-          <div className="panel"><h3>Request another time</h3><RequestForm /></div>
+          <div className="panel"><h3>Request another time <button className="btn sm" onClick={() => setCourts(true)}>Courts</button></h3><RequestForm /></div>
         </div>
         <div className="col">
           <InvitesPanel />
@@ -155,6 +157,7 @@ export function BookPage() {
         </div>
       </div>
       {booking && <RequestSheet slot={booking} onClose={() => setBooking(null)} />}
+      {courts && <CourtsSheet onClose={() => setCourts(false)} />}
     </div>
   );
 }
@@ -216,12 +219,12 @@ function RequestForm() {
           <button key={x} type="button" aria-pressed={day === x} onClick={() => setDay(x)}><span>{WD[D(x).getDay()]}</span><b>{D(x).getDate()}</b>{!isWork(d, x) && <span className="o">off</span>}</button>
         ))}</div></div>
       <div className="row2">
-        <div className="field"><label htmlFor="r-time">Start time</label><select id="r-time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select></div>
+        <div className="field"><label htmlFor="r-time">Start time <span className="help">only times with a free court</span></label><select id="r-time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => { const free = !day || anyCourtFree(d, day, t, d.coach.slot_len); return <option key={t} disabled={!free}>{t}{free ? '' : ' · courts taken'}</option>; })}</select></div>
         <div className="field"><span className="lbl">Type</span><Pick options={[['private', 'Private'], ['group', 'Group']]} value={kind} onChange={(v) => { setKind(v); if (v === 'private') setParty({ party: [], guests: [] }); }} /></div>
       </div>
       {kind === 'group' && <><PartyPicker value={party} onChange={setParty} /><OpenPick value={openTo} onChange={setOpenTo} n={n} /></>}
       {info}
-      <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="btn primary" disabled={!day || !!hit} onClick={send}>Send request</button></div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="btn primary" disabled={!day || !!hit || !anyCourtFree(d, day, time, d.coach.slot_len)} onClick={send}>Send request</button></div>
     </div>
   );
 }

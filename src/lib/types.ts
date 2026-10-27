@@ -53,6 +53,7 @@ export type Ask = { id: string; player_id: string; text: string; status: 'open' 
 
 export type View = 'coach' | 'player' | 'desk';
 export type Court = { id: string; name: string };
+export type Busy = { court_id: string; day: string; start_time: string; duration: number; kind: 'session' | 'rental' };
 export type Rental = { id: string; court_id: string; day: string; start_time: string; duration: number; name: string; phone: string | null; paid: boolean; note: string | null; created_at: string };
 
 export type InvitedCoach = { id: string; name: string; email: string; user_id: string | null; invited_by: string; created_at: string };
@@ -67,6 +68,7 @@ export type Data = {
   invitedCoaches: InvitedCoach[]; // coach: coaches this coach invited
   courts: Court[];
   moves: Move[];             // coach: open move proposals from the desk
+  busy: Busy[];              // taken times per court, no names (court_busy_times view)
   history: LevelPoint[];
   groups: Group[];
   members: Member[];
