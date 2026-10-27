@@ -9,9 +9,10 @@ import { AuthScreen, NewPassword, NotLinked } from './auth/Auth';
 import { ThemeCtx, useTheme } from './ui/kit';
 import { CoachApp } from './coach/CoachApp';
 import { PlayerApp } from './player/PlayerApp';
+import { DeskApp } from './desk/DeskApp';
 
 const VIEW_KEY = 'bandeja-view';
-const readView = (): View => { try { return localStorage.getItem(VIEW_KEY) === 'player' ? 'player' : 'coach'; } catch { return 'coach'; } };
+const readView = (): View => { try { const v = localStorage.getItem(VIEW_KEY); return v === 'player' || v === 'desk' ? v : 'coach'; } catch { return 'coach'; } };
 
 export default function App() {
   const theme = useTheme();
@@ -50,7 +51,7 @@ export default function App() {
     <ThemeCtx.Provider value={theme}>
       <BrowserRouter>
         <DataProvider key={res.data.role} initial={res.data} uid={uid!} view={view} setView={setView}>
-          {res.data.role === 'coach' ? <CoachApp /> : <PlayerApp />}
+          {res.data.role === 'coach' ? <CoachApp /> : res.data.role === 'player' ? <PlayerApp /> : <DeskApp />}
         </DataProvider>
       </BrowserRouter>
     </ThemeCtx.Provider>

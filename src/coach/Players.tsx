@@ -99,7 +99,7 @@ export function coachInviteText(name: string, email: string, by: string) {
 }
 export function InviteSheet({ name, email, onClose, title, text: given }: { name: string; email: string; onClose: () => void; title?: string; text?: string }) {
   const { d, toast } = useApp();
-  const text = given ?? inviteText(name, email, first(d.coach.name));
+  const text = given !== undefined ? given : inviteText(name, email, first(d.coach.name));
   const copy = () => { navigator.clipboard?.writeText(text).then(() => toast('Copied. Paste it into WhatsApp or a text.'), () => toast('Select the text and copy it')); };
   return (
     <Sheet onClose={onClose} labelledBy="inv-h">

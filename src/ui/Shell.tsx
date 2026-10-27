@@ -33,14 +33,14 @@ export function Shell({ section, nav, me, children }: { section: string; nav: Na
   );
 }
 
-// Shown only to logins that are both coach (or admin) and player of the same coach, e.g. for testing.
+// Shown only to logins with more than one side: coach (or admin), player of the same coach, desk.
+const LABEL = { coach: 'Coach', player: 'Player', desk: 'Desk' } as const;
 function ViewSwitch() {
   const { d, setView } = useApp();
-  if (!d.canSwitch) return null;
+  if (d.views.length < 2) return null;
   return (
     <div className="seg" role="group" aria-label="Side of the app">
-      <button type="button" aria-pressed={d.role === 'coach'} onClick={() => setView('coach')}>Coach</button>
-      <button type="button" aria-pressed={d.role === 'player'} onClick={() => setView('player')}>Player</button>
+      {d.views.map((v) => <button key={v} type="button" aria-pressed={d.role === v} onClick={() => setView(v)}>{LABEL[v]}</button>)}
     </div>
   );
 }

@@ -3,7 +3,7 @@
 export type Coach = {
   id: string; user_id: string | null; email: string; name: string; photo_path: string | null; timezone: string;
   slot_len: number; priority_hours: number; off_day_min: number; cutoff_days: number;
-  max_day: number; max_week: number; wa_template: string; bands: number[]; band_step: number;
+  max_day: number; max_week: number; wa_template: string; bands: number[]; band_step: number; invited_by: string | null;
 };
 export type Notif = { slots: boolean; reminders: boolean; reviews: boolean; invites: boolean };
 export type Player = {
@@ -50,13 +50,14 @@ export type Assessment = {
 };
 export type Ask = { id: string; player_id: string; text: string; status: 'open' | 'planned'; created_at: string };
 
-export type View = 'coach' | 'player';
+export type View = 'coach' | 'player' | 'desk';
+export type Court = { id: string; name: string };
 
 export type InvitedCoach = { id: string; name: string; email: string; user_id: string | null; invited_by: string; created_at: string };
 
 export type Data = {
-  role: View;
-  canSwitch: boolean;        // true when this login is a coach (or admin) AND a player of the same coach
+  role: 'coach' | 'player';
+  views: View[];             // sides this login can switch between (coach/admin, player of the same coach, desk)
   coach: Coach;
   me: Player | null;          // the signed-in player (player role only)
   players: Player[];          // coach: all players; player: just themselves
@@ -79,4 +80,16 @@ export type Data = {
   asks: Ask[];
   dayCounts: Record<string, number>; // open requests per day (all players, counts only)
   notifications: Notification[];     // player: own, newest first. coach: empty
+};
+
+// What the desk (venue admin) sees: every coach, every customer, every session. Never reviews or notes.
+export type DeskData = {
+  role: 'desk';
+  views: View[];
+  me: { name: string; email: string };
+  coaches: Coach[];
+  players: Player[];
+  courts: Court[];
+  slots: Slot[];
+  slotParty: SlotParty[];
 };

@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { supabase } from './supabase';
-import type { Data, Coach, InvitedCoach, Player, View } from './types';
+import type { Data, DeskData, Coach, InvitedCoach, Player, Slot, View } from './types';
 import { addDays, errMsg, nowKeyIn, todayIn } from './util';
 
+type AnyData = Data | DeskData;
 type Ctx = {
-  d: Data;
+  d: AnyData;
   today: string;
   nowKey: string;
   reload: () => Promise<void>;
@@ -15,7 +16,11 @@ type Ctx = {
   setView: (v: View) => void;
 };
 const DataCtx = createContext<Ctx | null>(null);
-export const useApp = () => { const c = useContext(DataCtx); if (!c) throw new Error('no data'); return c; };
+function useCtx() { const c = useContext(DataCtx); if (!c) throw new Error('no data'); return c; }
+/** coach and player screens */
+export const useApp = () => useCtx() as Omit<Ctx, 'd'> & { d: Data };
+/** desk screens */
+export const useDesk = () => useCtx() as Omit<Ctx, 'd'> & { d: DeskData };
 
 async function must<T>(p: PromiseLike<{ data: unknown; error: unknown }>): Promise<T> {
   const { data, error } = await p;
@@ -23,20 +28,27 @@ async function must<T>(p: PromiseLike<{ data: unknown; error: unknown }>): Promi
   return (data ?? []) as T;
 }
 
-export type LoadResult = { kind: 'ok'; data: Data } | { kind: 'none' };
+export type LoadResult = { kind: 'ok'; data: AnyData } | { kind: 'none' };
 
 // `view` is the preferred side when the login can act as both (coach or admin, and player of the same coach).
 export async function loadData(uid: string, view: View = 'coach'): Promise<LoadResult> {
   // coaches I own or administer (see my_coach_ids in the migration), and player rows linked to me
-  const [coachIds, mine] = await Promise.all([
+  const [coachIds, mine, isDesk] = await Promise.all([
     must<string[]>(supabase.rpc('my_coach_ids')),
     must<Player[]>(supabase.from('players').select('*').eq('user_id', uid)),
+    must<boolean>(supabase.rpc('is_venue_admin')).then((v) => v === true),
   ]);
   const coachRows = coachIds.length ? await must<Coach[]>(supabase.from('coaches').select('*').in('id', coachIds).order('created_at').order('id')) : [];
   const asPlayer = coachRows.length ? mine.find((p) => p.coach_id === coachRows[0].id) : mine[0];
-  const canSwitch = coachRows.length > 0 && !!asPlayer;
-  let role: View; let coach: Coach; let me: Player | null = null;
-  if (coachRows.length && !(canSwitch && view === 'player')) { role = 'coach'; coach = coachRows[0]; }
+  const views: View[] = [];
+  if (coachRows.length) views.push('coach');
+  if (asPlayer || (!coachRows.length && mine.length)) views.push('player');
+  if (isDesk) views.push('desk');
+  if (!views.length) return { kind: 'none' };
+  // the desk side: everything per court and coach, nothing per player beyond names
+  if (isDesk && (view === 'desk' || views.length === 1)) return { kind: 'ok', data: await loadDesk(uid, views) };
+  let role: 'coach' | 'player'; let coach: Coach; let me: Player | null = null;
+  if (coachRows.length && !(views.includes('player') && view === 'player')) { role = 'coach'; coach = coachRows[0]; }
   else {
     if (!mine.length) return { kind: 'none' };
     me = asPlayer || mine[0]; role = 'player';
@@ -73,7 +85,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
   return {
     kind: 'ok',
     data: {
-      role, canSwitch, coach: { ...coach, band_step: num(coach.band_step) }, me: me ? { ...me, level: num(me.level) } : null,
+      role, views, coach: { ...coach, band_step: num(coach.band_step) }, me: me ? { ...me, level: num(me.level) } : null,
       players: players.map((p) => ({ ...p, level: num(p.level) })), cards,
       history: history.map((h) => ({ ...h, level: num(h.level) })), groups, members, skills, options,
       workDays: workDays.map((w) => w.day), releases, slots, slotParty, requests, reqParty, reviews, reviewPrivate,
@@ -84,11 +96,26 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
   };
 }
 
-export function DataProvider({ initial, uid, view, setView, children }: { initial: Data; uid: string; view: View; setView: (v: View) => void; children: ReactNode }) {
+async function loadDesk(uid: string, views: View[]): Promise<DeskData> {
+  const since = addDays(todayIn('Europe/Zurich'), -28);
+  const [user, coaches, players, courts, slots, slotParty] = await Promise.all([
+    supabase.auth.getUser().then((r) => r.data.user),
+    must<Coach[]>(supabase.from('coaches').select('*').order('created_at')),
+    must<Player[]>(supabase.from('players').select('*').order('name')),
+    must<DeskData['courts']>(supabase.from('courts').select('id,name').order('name')),
+    must<Slot[]>(supabase.from('slots').select('*').gte('day', since)),
+    must<DeskData['slotParty']>(supabase.from('slot_party').select('*')),
+  ]);
+  void uid;
+  return { role: 'desk', views, me: { name: 'Desk', email: user?.email || '' }, coaches: coaches.map((c) => ({ ...c, band_step: Number(c.band_step) })),
+    players: players.map((p) => ({ ...p, level: Number(p.level) })), courts, slots, slotParty };
+}
+
+export function DataProvider({ initial, uid, view, setView, children }: { initial: AnyData; uid: string; view: View; setView: (v: View) => void; children: ReactNode }) {
   const [d, setD] = useState(initial);
   const [msg, setMsg] = useState<string | null>(null);
   const timer = useRef<number>();
-  const tz = d.coach.timezone || 'Europe/Zurich';
+  const tz = (d.role === 'desk' ? 'Europe/Zurich' : d.coach.timezone) || 'Europe/Zurich';
   const [clock, setClock] = useState(0);
   useEffect(() => { const t = window.setInterval(() => setClock((c) => c + 1), 60_000); return () => clearInterval(t); }, []);
   const today = useMemo(() => todayIn(tz), [tz, clock]);
