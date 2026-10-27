@@ -125,6 +125,21 @@ function Reviews() {
   );
 }
 
+// Explicit Save: iPhone Safari doesn't reliably blur an input when you leave the page.
+function NameField({ me, save }: { me: Player; save: (patch: Partial<Player>, msg?: string) => Promise<boolean> }) {
+  const [v, setV] = useState(me.name);
+  const t = v.trim(), changed = t.length >= 2 && t !== me.name;
+  const submit = () => { if (changed) save({ own_name: t }, 'Name saved'); };
+  return (
+    <div className="field"><label htmlFor="ps-name">Name <span className="help">Other players see this</span></label>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <input type="text" id="ps-name" autoComplete="name" style={{ flex: 1, width: 'auto' }} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }} />
+        <button className="btn primary" disabled={!changed} onClick={submit}>Save</button>
+      </div>
+    </div>
+  );
+}
+
 function PlayerSettings() {
   const { d, run } = useApp();
   const me = d.me!, onPhoto = usePhoto();
@@ -140,8 +155,7 @@ function PlayerSettings() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}><PhotoPick name={me.name} path={me.photo_path} size="lg" label="Your profile photo" onFile={onPhoto} />
           <div><b style={{ fontSize: 16 }}>{me.name}</b><div className="muted" style={{ fontSize: 13 }}>Level {lv(me.level)} · training since {short(me.since)}</div></div></div>
         <div className="acct">
-          <div className="field"><label htmlFor="ps-name">Name <span className="help">Other players see this</span></label><input type="text" id="ps-name" autoComplete="name" defaultValue={me.name}
-            onBlur={(e) => { const v = e.target.value.trim(); if (v.length >= 2 && v !== me.name) save({ own_name: v }, 'Name saved'); }} /></div>
+          <NameField me={me} save={save} />
           <div className="field"><label htmlFor="ps-phone">Phone <span className="help">Optional</span></label><input type="text" id="ps-phone" inputMode="tel" autoComplete="tel" placeholder="+41 79 000 00 00" defaultValue={me.phone || ''}
             onBlur={(e) => { if (e.target.value.trim() !== (me.phone || '')) save({ phone: e.target.value.trim() || null }, 'Phone saved'); }} /></div>
         </div>
