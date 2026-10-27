@@ -59,6 +59,7 @@ npm run dev
 ```
 
 ## How it's built
+- `supabase/migrations/0005_own_name_photos.sql` — players choose their own name (`own_name`, what other players see) and photo; the coach's label stays `name`.
 - `supabase/migrations/0004_coach_referrals.sql` — `invite_coach`, the one-role-per-email rule on `players`, and the `invited_coaches` view.
 - `supabase/migrations/0003_requests.sql` — request-based booking (players request, the coach confirms one request per slot and the others are told), open group sessions that players can join or the coach can fill, and the `notifications` table written only by those functions.
 - `supabase/migrations/0002_admins.sql` — `coach_admins`: extra logins that act as a coach (see step 5).
@@ -67,7 +68,7 @@ npm run dev
   - Coach-only notes live in `review_private`, which players can never read.
   - Players see other players only as name + photo through the `player_cards` view: everyone of the same coach who allows invites, plus people in a shared session.
 - `supabase/tests/` — stubs and behaviour tests, run on plain Postgres (e.g. a `postgres:16` Docker container):
-  `supabase/tests/fresh.sh <test>.sql` recreates a database in a `bandeja_pg` container (`docker run -d --name bandeja_pg -e POSTGRES_PASSWORD=pg postgres:16`), applies the stubs and every migration, and runs `rls_test.sql`, `admins_test.sql`, `requests_test.sql` or `coaches_test.sql`. The expected results are in the comments.
+  `supabase/tests/fresh.sh <test>.sql` recreates a database in a `bandeja_pg` container (`docker run -d --name bandeja_pg -e POSTGRES_PASSWORD=pg postgres:16`), applies the stubs and every migration, and runs `rls_test.sql`, `admins_test.sql`, `requests_test.sql`, `coaches_test.sql` or `names_test.sql`. The expected results are in the comments.
 - `src/lib/store.tsx` — loads everything the signed-in person may see; `src/lib/derive.ts` combines it.
 - `src/coach/*`, `src/player/*` — the two sides of the app. `src/styles.css` — design tokens, dark and light themes.
 

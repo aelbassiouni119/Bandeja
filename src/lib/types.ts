@@ -7,7 +7,7 @@ export type Coach = {
 };
 export type Notif = { slots: boolean; reminders: boolean; reviews: boolean; invites: boolean };
 export type Player = {
-  id: string; coach_id: string; user_id: string | null; name: string; email: string; phone: string | null;
+  id: string; coach_id: string; user_id: string | null; name: string; own_name: string | null; email: string; phone: string | null;
   photo_path: string | null; level: number; since: string; allow_invites: boolean; notif: Notif;
 };
 export type Card = { id: string; coach_id: string; name: string; photo_path: string | null; allow_invites: boolean };

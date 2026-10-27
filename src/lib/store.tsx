@@ -40,6 +40,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
   else {
     if (!mine.length) return { kind: 'none' };
     me = asPlayer || mine[0]; role = 'player';
+    me = { ...me, name: me.own_name || me.name };
     const c = await must<Coach[]>(supabase.from('coaches').select('*').eq('id', me.coach_id));
     coach = c[0];
   }

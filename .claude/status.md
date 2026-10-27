@@ -1,7 +1,7 @@
 # Bandeja status
-- **Standing:** Coach referrals live (migration 0004 applied, code on main, Vercel deploying).
+- **Standing:** Own names + player-owned photos built and tested locally (migration 0005). Needs `supabase db push --linked --yes` by the user before `git push`.
 - **Done recently:**
-  - 0004_coach_referrals.sql: invite_coach, one role per email (players trigger), coach row guard, invited_coaches view; coaches_test.sql passes, older tests unchanged.
-  - Settings → Coaches panel with invite form and share message.
-- **Next:** Hassan tests inviting a coach; notification delivery (email/push) still open.
-- **Blocked / needs the user:** Hassan's old slots still 90 min (SQL in earlier message).
+  - 0005: players.own_name, coach can't set a player's name/photo, player_cards and notifications use the chosen name, avatar rule tightened.
+  - Coach player page shows "Goes by …" under the label; player Settings edits their own name.
+- **Next:** user applies 0005, then push main; Hassan re-tests.
+- **Blocked / needs the user:** db push; Hassan's old 90-min slots (SQL in earlier message).

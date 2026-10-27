@@ -140,8 +140,8 @@ function PlayerSettings() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}><PhotoPick name={me.name} path={me.photo_path} size="lg" label="Your profile photo" onFile={onPhoto} />
           <div><b style={{ fontSize: 16 }}>{me.name}</b><div className="muted" style={{ fontSize: 13 }}>Level {lv(me.level)} · training since {short(me.since)}</div></div></div>
         <div className="acct">
-          <div className="field"><label htmlFor="ps-name">Name</label><input type="text" id="ps-name" autoComplete="name" defaultValue={me.name}
-            onBlur={(e) => { const v = e.target.value.trim(); if (v.length >= 2 && v !== me.name) save({ name: v }, 'Name saved'); }} /></div>
+          <div className="field"><label htmlFor="ps-name">Name <span className="help">Other players see this</span></label><input type="text" id="ps-name" autoComplete="name" defaultValue={me.name}
+            onBlur={(e) => { const v = e.target.value.trim(); if (v.length >= 2 && v !== me.name) save({ own_name: v }, 'Name saved'); }} /></div>
           <div className="field"><label htmlFor="ps-phone">Phone <span className="help">Optional</span></label><input type="text" id="ps-phone" inputMode="tel" autoComplete="tel" placeholder="+41 79 000 00 00" defaultValue={me.phone || ''}
             onBlur={(e) => { if (e.target.value.trim() !== (me.phone || '')) save({ phone: e.target.value.trim() || null }, 'Phone saved'); }} /></div>
         </div>

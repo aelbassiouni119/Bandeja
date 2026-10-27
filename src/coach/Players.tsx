@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { supabase, uploadPhoto } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import { errMsg, first, fmt, lv, rel, short } from '../lib/util';
 import { assessOf, flagsOf, groupName, groupsOf, historyOf, reviewsOf, snapshot, testState } from '../lib/derive';
-import { Avatar, Breakdown, Icon, LevelChart, PhotoPick, Pick, SessCard, Sheet, SheetHead, SkillBars, Stepper, tipsOf } from '../ui/kit';
+import { Avatar, Breakdown, Icon, LevelChart, Pick, SessCard, Sheet, SheetHead, SkillBars, Stepper, tipsOf } from '../ui/kit';
 import { PendingBanner, useCoachUI } from './CoachApp';
 
 export function PlayerList() {
@@ -126,10 +126,6 @@ export function PlayerPage() {
     const a = await supabase.from('players').update({ level: v }).eq('id', p.id); if (a.error) return a;
     return supabase.from('level_history').upsert({ coach_id: d.coach.id, player_id: p.id, day: today, level: v }, { onConflict: 'player_id,day' });
   });
-  const onPhoto = async (f: File) => {
-    try { const path = await uploadPhoto(f, d.coach.id, p.id); await run(() => supabase.from('players').update({ photo_path: path }).eq('id', p.id), 'Photo updated'); }
-    catch (e) { toast(errMsg(e)); }
-  };
   const saveField = (field: 'name' | 'email' | 'phone', v: string) => {
     const val = field === 'email' ? v.trim().toLowerCase() : v.trim();
     if (field === 'name' && val.length < 2) { toast('Enter a name'); return; }
@@ -141,8 +137,8 @@ export function PlayerPage() {
     <section className="detail">
       <Link className="back" to="/players">← All players</Link>
       <div className="phead">
-        <PhotoPick name={p.name} path={p.photo_path} size="lg" label="Profile photo" onFile={onPhoto} />
-        <div className="who"><h2>{p.name}</h2><div className="muted">Training since {short(p.since)} · {rv.length} session{rv.length === 1 ? '' : 's'} reviewed</div>
+        <Avatar name={p.name} path={p.photo_path} size="lg" />
+        <div className="who"><h2>{p.name}</h2>{p.own_name && p.own_name !== p.name && <div className="muted">Goes by {p.own_name}</div>}<div className="muted">Training since {short(p.since)} · {rv.length} session{rv.length === 1 ? '' : 's'} reviewed</div>
           {gs.length > 0 && <div className="gchips">{gs.map((g) => <span className="gtag" key={g.id}>{g.name}</span>)}</div>}</div>
         <Stepper label="Level" value={p.level} display={lv(p.level)} min={1} max={7} step={0.1} onChange={setLevel} />
         <button className="btn primary" onClick={() => ui.review({ pids: [p.id] })}>Review session</button>
