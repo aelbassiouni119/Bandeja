@@ -200,6 +200,7 @@ function RequestForm() {
     const dn = WDL[D(day).getDay()];
     if (hit) info = <p className="infoline off">{hit}</p>;
     else if (isWork(d, day)) info = <p className="infoline">{first(d.coach.name)} is working on {dn}. They confirm the request.</p>;
+    else if (offState(d, day).lapse < today) info = <p className="infoline off">It's too late to open {dn}: {first(d.coach.name)} needs the requests {d.coach.cutoff_days} day{d.coach.cutoff_days === 1 ? '' : 's'} ahead. Pick another day.</p>;
     else {
       const o = offState(d, day), after = o.n + 1;
       info = <p className="infoline off">{first(d.coach.name)} isn't working on {dn} yet. They open a day once {o.min} sessions are requested for it. {after >= o.min ? `Yours would make ${after}, enough for them to confirm.` : `With yours it would be ${after} of ${o.min}.`} If it isn't full by {fmt(o.lapse)}, the request lapses.</p>;
@@ -208,7 +209,8 @@ function RequestForm() {
   const send = async () => {
     if (!day) return;
     const o = offState(d, day), dn = WDL[D(day).getDay()];
-    const msg = isWork(d, day) ? 'Request sent to your coach' : o.n + 1 >= o.min ? `Request sent. ${dn} now has enough requests.` : `Request sent. ${o.min - o.n - 1} more needed for ${dn}.`;
+    // other players' requests may not be on this device yet, so don't promise a count
+    const msg = isWork(d, day) ? 'Request sent to your coach' : o.n + 1 >= o.min ? `Request sent. ${dn} now has enough requests.` : `Request sent. ${first(d.coach.name)} opens ${dn} once ${o.min} are requested.`;
     const ok = await run(() => supabase.rpc('request_session', { p_coach: d.coach.id, p_day: day, p_time: time, p_kind: kind, p_party: kind === 'group' ? party.party : [], p_guests: kind === 'group' ? party.guests : [], p_slot: null, p_seats: kind === 'group' ? seatsFor(party, openTo) : 1 }), msg);
     if (ok) { setDay(null); setParty({ party: [], guests: [] }); setOpenTo(false); }
   };
@@ -224,7 +226,7 @@ function RequestForm() {
       </div>
       {kind === 'group' && <><PartyPicker value={party} onChange={setParty} /><OpenPick value={openTo} onChange={setOpenTo} n={n} /></>}
       {info}
-      <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="btn primary" disabled={!day || !!hit || !anyCourtFree(d, day, time, d.coach.slot_len)} onClick={send}>Send request</button></div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="btn primary" disabled={!day || !!hit || (!isWork(d, day) && offState(d, day).lapse < today) || !anyCourtFree(d, day, time, d.coach.slot_len)} onClick={send}>Send request</button></div>
     </div>
   );
 }
