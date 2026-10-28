@@ -31,7 +31,8 @@ export const together: SceneMod = {
             <div className="i-lb" style={{ marginTop: 0 }}>Who's playing?</div>
             <div className="i-chips"><span className="i-chip" data-el="solo">Just me</span><span className="i-chip" data-el="withc">Me and others</span></div>
             <div className="i-a" data-el="more" style={rel}>
-              <div className="i-lb">Who else is playing? <span className="i-m" style={{ fontWeight: 400 }}>Up to 2 others.</span></div>
+              <div className="i-lb">Who else is playing?</div>
+              <div className="i-m" style={{ fontSize: 8, margin: '-2px 0 4px' }}>A session is you and up to 2 others. The coach plays too.</div>
               <div className="i-chips"><span className="i-chip" data-el="pm"><i className="i-sav xs">MB</i>Marco</span><span className="i-chip"><i className="i-sav xs">SK</i>Sofia</span><span className="i-chip"><i className="i-sav xs">EK</i>Elias</span><span className="i-chip off">+ Someone else</span></div>
               <div className="i-lb" data-el="roomlb">Still room for two more</div>
               <div className="i-chips"><span className="i-chip on" data-el="ju">Just us</span><span className="i-chip" data-el="any">Anyone can join</span></div>

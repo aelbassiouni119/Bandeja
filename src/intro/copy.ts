@@ -36,7 +36,7 @@ export const COPY = {
   roles: {
     player: { title: 'Player', line: 'Book sessions and follow your progress.', hint: 'Sign in or create an account with the email your coach added.' },
     coach: { title: 'Coach', line: 'Run your calendar, players and reviews.', hint: 'Create an account or sign in with the email you were invited with.' },
-    desk: { title: 'Front desk', line: 'Manage courts, rentals and session moves.', hint: 'The desk admin adds your email. Then create an account with it.' },
+    desk: { title: 'Front desk', line: 'Manage courts, rentals and session moves. Nothing clashes.', hint: 'The desk admin adds your email. Then create an account with it.' },
   } satisfies Record<Role, { title: string; line: string; hint: string }>,
 };
 
