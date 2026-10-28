@@ -62,6 +62,7 @@ npm run dev
 
 ## How it's built
 - `supabase/migrations/0011_availability.sql` — `court_busy_times` view: taken times per court, no names, for the Courts timetable coaches and players open before booking.
+- `supabase/migrations/0012_overlaps.sql` — a coach can never have two overlapping sessions (whatever the court), every session has a court (a free one is picked when none is given; old court-less sessions are placed), deleting a slot tells the players ("no longer offered" / "was cancelled") and keeps their requests as declined, and the desk can't propose a move onto a time the coach already has.
 - `supabase/migrations/0010_moves.sql` — `moves`: the desk proposes a new day/time/court for a session, the coach accepts or declines (`propose_move`, `answer_move`, `cancel_move`); players get a `moved` notice.
 - `supabase/migrations/0009_courts.sql` — five courts, `slots.court_id`, `rentals` (walk-in customers, desk only), one clash rule per court (`court_busy`), `accept_requests(p_ids, p_court)`.
 - `supabase/migrations/0008_desk.sql` — the desk role: `venue_admins`, `is_venue_admin()`, read policies for coaches/players/sessions (never reviews or notes), desk may invite coaches. Add one with `select public.add_venue_admin('desk@email.com');` in the SQL editor.

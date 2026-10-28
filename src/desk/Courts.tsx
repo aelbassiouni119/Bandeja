@@ -19,7 +19,6 @@ export function CourtsPage() {
   const n = d.courts.length;
   const slots = d.slots.filter((s) => s.day === day);
   const rentals = d.rentals.filter((r) => r.day === day);
-  const unplaced = slots.filter((s) => !s.court_id);
   const coach = (id: string) => first(d.coaches.find((c) => c.id === id)?.name || 'Coach');
   const pending = (s: Slot) => d.moves.some((m: Move) => m.slot_id === s.id && m.status === 'open');
   const people = (s: Slot) => [s.booked_by, ...d.slotParty.filter((p) => p.slot_id === s.id && p.status === 'joined').map((p) => p.player_id)]
@@ -60,9 +59,6 @@ export function CourtsPage() {
           ))}
         </div></div>
       )}
-      {unplaced.length > 0 && <div className="panel"><h3>Sessions without a court</h3>
-        {unplaced.map((s) => <div className="uprow" key={s.id} role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setSess(s)} onKeyDown={(e) => { if (e.key === 'Enter') setSess(s); }}><b>{hm(s.start_time)}</b> {coach(s.coach_id)} · {s.duration} min <span className="muted">· {s.status === 'open' ? 'offered' : s.status === 'draft' ? 'draft' : people(s)}</span></div>)}
-        <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>Added before courts existed. Tap one to ask the coach to place it.</p></div>}
       <MovesPanel />
       {rent && <RentalSheet day={day} init={rent} onClose={() => setRent(null)} />}
       {sess && <SessionSheet s={sess} onClose={() => setSess(null)} />}
