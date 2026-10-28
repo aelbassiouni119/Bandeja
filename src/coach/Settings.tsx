@@ -5,6 +5,7 @@ import type { Coach, OptKind, Skill } from '../lib/types';
 import { errMsg, first } from '../lib/util';
 import { Appearance, PhotoPick, Pick, Stepper } from '../ui/kit';
 import { AccountPanel } from '../ui/Account';
+import { IntroPanel } from '../intro/Intro';
 import { InviteSheet, coachInviteText } from './Players';
 
 export function CoachSettings() {
@@ -42,6 +43,7 @@ export function CoachSettings() {
       <AccountPanel />
       <CoachesPanel />
       <Appearance />
+      <IntroPanel />
     </div>
   );
 }

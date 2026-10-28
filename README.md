@@ -53,6 +53,13 @@ Coach → Players → **Add player** (name + email). The app gives you an invite
 - **iPhone (Safari):** Share → **Add to Home Screen**.
 - **Android (Chrome):** menu → **Install app**.
 
+## Welcome slides (first launch)
+New people see a short swipeable intro before sign-in: a padel moment, one slide each for coaches, players and the front desk, how to install, then "How do you use Bandeja?". Code in `src/intro/`: `copy.ts` (every word, for translation later), `engine.ts` (one `requestAnimationFrame` clock per slide; every element is a pure function of `t`, no CSS animation), `scenes/` (one file per slide: markup plus `draw(t)`), `Intro.tsx` (carousel, swipe/keys/dots, accessibility, the first-launch gate). Styles are the `/* intro */` section of `src/styles.css`.
+- Shown once: `localStorage['bandeja-intro-seen']`. Settings → "Replay intro" shows it again for coach, player and desk.
+- The last card only picks the sign-in hint (`/?as=player|coach|desk`); the role in the database decides which app opens.
+- The install slide is skipped when the app runs standalone. Reduced motion shows every slide's resting frame.
+- Dev check: open `/?render=1` and call `window.__introRender(slide, seconds)` in the console to scrub a frame. Review material (recording, comparisons) is in `docs/welcome-slides/`.
+
 ## Develop locally
 ```bash
 cp .env.example .env   # fill in the two values

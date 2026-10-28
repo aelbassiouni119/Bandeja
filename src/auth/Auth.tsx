@@ -2,6 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
 import { errMsg } from '../lib/util';
 import { BrandMark } from '../ui/kit';
+import { COPY, type Role } from '../intro/copy';
+
+// ?as=player|coach|desk comes from the welcome slides' last card. It only picks the hint shown here;
+// after sign-in the role stored in the database decides which app opens.
+const readAs = (): Role | null => { const v = new URLSearchParams(window.location.search).get('as'); return v === 'player' || v === 'coach' || v === 'desk' ? v : null; };
 
 type Mode = 'signin' | 'signup' | 'forgot';
 
@@ -13,6 +18,7 @@ export function AuthScreen() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
+  const [as] = useState(readAs);
 
   const go = (m: Mode) => { setMode(m); setErr(''); setOk(''); };
   async function submit(e: FormEvent) {
@@ -44,7 +50,7 @@ export function AuthScreen() {
         <div className="brand"><BrandMark /><b>Bandeja</b></div>
         <div>
           <h1>{mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create your account' : 'Reset your password'}</h1>
-          <p className="muted sub">{mode === 'signup' ? 'Use the email your coach added you with.' : mode === 'forgot' ? "We'll email you a link to set a new one." : 'Padel coaching with your coach.'}</p>
+          <p className="muted sub">{mode === 'forgot' ? "We'll email you a link to set a new one." : as ? COPY.roles[as].hint : mode === 'signup' ? 'Use the email your coach added you with.' : 'Padel coaching with your coach.'}</p>
         </div>
         <div className="panel">
           <div className="field"><label htmlFor="em">Email</label><input type="email" id="em" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>

@@ -1,8 +1,7 @@
 # Bandeja status
-- **Standing:** Desk side built, reviewed and fixed; code pushed. Migrations 0008–0011 still need `supabase db push --linked --yes` by the user, then `select public.add_venue_admin('elbassiouniamin2@gmail.com');` in the SQL editor.
+- **Standing:** Welcome slides built on branch `welcome-slides` (PR open); desk/courts work on main still waits for migrations 0008–0011.
 - **Done recently:**
-  - 0011 court availability: Courts timetable button for coaches (Calendar) and players (Book); Add slot and Request another time only offer free times.
-  - 0008 desk role + Desk view (Coaches, Customers, Tournaments placeholder); 0009 courts on sessions, rentals, per-court clash rule, desk court calendar; 0010 session moves with coach acceptance.
-  - Tests: desk_test, courts_test, moves_test pass; older suites unchanged.
-- **Next:** reviewer findings → fix pass; apply migrations; add the user's email with `select public.add_venue_admin('elbassiouniamin2@gmail.com');`; test on phone.
-- **Blocked / needs the user:** db push; Hassan's old 90-min slots (SQL in earlier message). Handoff: request-to-become-admin flow, tournaments. The desk never moves players between coaches (decided).
+  - Welcome slides: 8 scenes ported from the prototype with Step 1 fixes (real labels, no court on offered rows, 3-seat group, level stepper, fixed five courts + clash refusal), first-launch gate, Replay intro in Settings, `?as=` hint on sign-in, install slide skipped when standalone, reduced motion, a11y.
+  - Review material in `docs/welcome-slides/` (side-by-side recording, rest/strip comparisons, reduced-motion frames).
+- **Next:** Amin approves the slide 6 wording and the coach/desk hints; check the intro on a real iPhone (recording was Chromium emulation; simulator rendered fine but couldn't be driven); merge.
+- **Blocked / needs the user:** `supabase db push --linked --yes` (0008–0011) + `select public.add_venue_admin('elbassiouniamin2@gmail.com');`; Hassan's old 90-min slots SQL.

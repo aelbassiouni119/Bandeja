@@ -8,6 +8,7 @@ import { assessOf, courtName, groupName, historyOf, nameOf, photoOf, reviewsOf, 
 import { Appearance, Avatar, Breakdown, LevelChart, PhotoPick, SessCard, SkillBars, Switch, tipsOf } from '../ui/kit';
 import { Shell } from '../ui/Shell';
 import { AccountPanel } from '../ui/Account';
+import { IntroPanel } from '../intro/Intro';
 import { BookPage, InvitesPanel } from './Book';
 
 export function PlayerApp() {
@@ -171,6 +172,7 @@ function PlayerSettings() {
       <div className="panel"><h3>Privacy</h3><div className="srow-set"><div><b>Let other players invite me</b><div className="muted" style={{ fontSize: 13 }}>If this is off, you won't show up when players pick who they play with. They can still add you by name as a guest.</div></div>
         <Switch on={me.allow_invites} label="Let other players invite me" onChange={(v) => save({ allow_invites: v }, v ? 'Players can invite you' : "You're hidden from invites")} /></div></div>
       <Appearance />
+      <IntroPanel />
     </div>
   );
 }
