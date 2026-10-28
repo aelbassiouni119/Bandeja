@@ -302,6 +302,7 @@ details.guide p{margin:10px 0 0;color:var(--muted);font-size:13.5px}
 .cg .hd{position:sticky;top:0;z-index:2;background:var(--surface);border-bottom:1px solid var(--line);padding:8px 6px;font-size:12.5px;font-weight:650;text-align:center}
 .cg .gut{font-family:var(--f-mono);font-size:11px;color:var(--muted);text-align:right;padding-right:6px;border-right:1px solid var(--line)}
 .cg .gut span{display:block;height:var(--rh);line-height:1;transform:translateY(-6px)}
+.cg .gut span:first-child{transform:none;padding-top:2px}
 .cg .col{position:relative;overflow:hidden;border-right:1px solid var(--line);background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--rh) - 1px),var(--line) calc(var(--rh) - 1px),var(--line) var(--rh));cursor:pointer}
 .cg .col:last-child{border-right:0}
 .cg .blk{position:absolute;left:3px;right:3px;border-radius:6px;padding:4px 6px;font-size:12px;line-height:1.25;overflow:hidden;cursor:pointer;border:1px solid var(--line);background:var(--bg)}

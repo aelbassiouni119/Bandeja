@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { photoUrl } from '../lib/supabase';
 import { initials, lv, RATING, short, fmt, MOODS, rel } from '../lib/util';
 import type { Option, Review } from '../lib/types';
@@ -48,14 +48,24 @@ export function Pick<T extends string>({ options, value, onChange, cls = '' }: {
     </div>
   );
 }
+// Taps show at once; the new value is saved 300 ms after the last tap, so two quick taps count as two.
 export function Stepper({ label, value, onChange, display, min, max, step = 1 }: { label?: string; value: number; onChange: (v: number) => void; display?: string; min: number; max: number; step?: number }) {
-  const set = (v: number) => onChange(Math.min(max, Math.max(min, Math.round(v * 100) / 100)));
+  const [local, setLocal] = useState<number | null>(null);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const shown = local ?? value;
+  const set = (v: number) => {
+    const next = Math.min(max, Math.max(min, Math.round(v * 100) / 100));
+    setLocal(next);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => { setLocal(null); if (next !== value) onChange(next); }, 300);
+  };
   return (
     <div className="stepper">
       {label && <span className="eyebrow">{label}</span>}
-      <button type="button" className="icon-btn" aria-label={'Lower ' + (label || 'value')} onClick={() => set(value - step)}>−</button>
-      <span className="big" style={display && isNaN(Number(display)) ? { fontSize: 14, minWidth: 74 } : undefined}>{display ?? value}</span>
-      <button type="button" className="icon-btn" aria-label={'Raise ' + (label || 'value')} onClick={() => set(value + step)}>+</button>
+      <button type="button" className="icon-btn" aria-label={'Lower ' + (label || 'value')} onClick={() => set(shown - step)}>−</button>
+      <span className="big" style={display && isNaN(Number(display)) ? { fontSize: 14, minWidth: 74 } : undefined}>{local === null ? display ?? value : local}</span>
+      <button type="button" className="icon-btn" aria-label={'Raise ' + (label || 'value')} onClick={() => set(shown + step)}>+</button>
     </div>
   );
 }

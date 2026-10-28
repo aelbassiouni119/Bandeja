@@ -168,7 +168,11 @@ function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
   const [time, setTime] = useState(TIMES.find((t) => t >= '17:00' && !taken.includes(t)) || '17:00');
   const [kind, setKind] = useState('private');
   const [len, setLen] = useState(String(d.coach.slot_len));
-  const [court, setCourt] = useState(d.coach.last_court_id || d.courts[0]?.id || '');
+  const [court, setCourt] = useState(() => {
+    const free = (id: string) => courtFree(d, id, day, time, d.coach.slot_len);
+    const last = d.coach.last_court_id;
+    return (last && free(last) ? last : d.courts.find((c) => free(c.id))?.id) || last || d.courts[0]?.id || '';
+  });
   async function save() {
     const priv = kind === 'private';
     const ok = await run(async () => {
@@ -217,8 +221,8 @@ function ReleaseBanner({ r, onPost }: { r: Release; onPost: () => void }) {
   return (
     <div className="banner"><span className="pulse" aria-hidden="true" />
       <div className="b-body"><b>{live ? `Players first until ${fmtDT(r.priority_until)}` : 'Players-first window is over'}</b>
-        <div className="muted" style={{ fontSize: 13.5 }}>{ss.length} released slot{ss.length === 1 ? '' : 's'} · {ss.length - open} confirmed in the app · {open} still offered. {live ? "After that, post what's left to your WhatsApp group." : "Post what's left to your WhatsApp group."}</div></div>
-      <button className={'btn' + (live ? '' : ' primary')} onClick={onPost}>{live ? 'Post to WhatsApp early' : 'Post to WhatsApp'}</button>
+        <div className="muted" style={{ fontSize: 13.5 }}>{ss.length} released slot{ss.length === 1 ? '' : 's'} · {ss.length - open} confirmed in the app · {open} still offered. {open === 0 ? 'All taken in the app, nothing to post.' : live ? "After that, post what's left to your WhatsApp group." : "Post what's left to your WhatsApp group."}</div></div>
+      {open > 0 && <button className={'btn' + (live ? '' : ' primary')} onClick={onPost}>{live ? 'Post to WhatsApp early' : 'Post to WhatsApp'}</button>}
     </div>
   );
 }

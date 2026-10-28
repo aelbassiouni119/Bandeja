@@ -144,7 +144,7 @@ export function BookPage() {
           <InvitesPanel />
           <div className="panel"><h3>Your upcoming sessions</h3>
             {mine.length ? mine.map((s) => {
-              const pt = s.kind === 'private' ? partyText(d, slotParty(d, s.id), s.guests) : '';
+              const pt = s.kind === 'private' ? partyText(d, slotParty(d, s.id), s.guests, me, s.booked_by) : '';
               return (
                 <div className="uprow" key={s.id}><b>{fmt(s.day)}</b> <span className="num">{hm(s.start_time)}</span>
                   <div className="muted" style={{ fontSize: 13 }}>{s.kind === 'group' ? groupName(d, s.group_id) || 'Group session' : s.booked_by !== me ? `${first(nameOf(d, s.booked_by))}'s session` : pt ? 'Your session' : 'Private session'} · {s.duration} min{courtName(d, s.court_id) ? ` · ${courtName(d, s.court_id)}` : ''}</div>
@@ -164,7 +164,7 @@ export function BookPage() {
 
 function RequestRow({ r }: { r: Request }) {
   const { d, run } = useApp();
-  const me = d.me!.id, o = offState(d, r.day), pt = partyText(d, reqParty(d, r.id), r.guests);
+  const me = d.me!.id, o = offState(d, r.day), pt = partyText(d, reqParty(d, r.id), r.guests, me, r.player_id);
   let pill: JSX.Element, txt = '';
   if (r.status === 'accepted') pill = <span className="pill planned">Confirmed</span>;
   else if (r.status === 'cancelled') pill = <span className="pill dec">Cancelled</span>;

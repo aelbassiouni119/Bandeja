@@ -51,9 +51,11 @@ export function offState(d: Data, day: string) {
 export const slotParty = (d: Data, sid: string) => d.slotParty.filter((p) => p.slot_id === sid);
 export const reqParty = (d: Data, rid: string) => d.reqParty.filter((p) => p.request_id === rid);
 export const partySize = (party: { status: PartyStatus }[], guests: string[]) => party.filter((p) => p.status !== 'declined').length + guests.length;
-export function partyText(d: Data, party: { player_id: string; status: PartyStatus }[], guests: string[]) {
+// "With …" as seen by the viewer: the host first (unless that is me), then the others, never me.
+export function partyText(d: Data, party: { player_id: string; status: PartyStatus }[], guests: string[], me?: string, host?: string | null) {
   const bits = [
-    ...party.map((m) => first(nameOf(d, m.player_id)) + (m.status === 'joined' ? '' : m.status === 'declined' ? ' (declined)' : ' (invited)')),
+    ...(host && host !== me ? [first(nameOf(d, host))] : []),
+    ...party.filter((m) => m.player_id !== me).map((m) => first(nameOf(d, m.player_id)) + (m.status === 'joined' ? '' : m.status === 'declined' ? ' (declined)' : ' (invited)')),
     ...guests.map((g) => g + ' (guest)'),
   ];
   return bits.length ? 'With ' + bits.join(', ') : '';
