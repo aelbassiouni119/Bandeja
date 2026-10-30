@@ -75,8 +75,7 @@ providers         id, name, created_at
 places            id, provider_id → providers, name, timezone (default Europe/Zurich),
                   open_time (default 06:00), close_time (default 23:00), position, created_at
 courts            + place_id not null → places; keep name; + position
-venue_admins      → renamed provider_admins; + provider_id not null → providers;
-                  + place_id null → places (null = whole provider)
+venue_admins      keeps its name; + provider_id not null → providers; + place_id null → places (null = whole provider)
 provider_coaches  provider_id, coach_id, status ('invited' | 'active'), added_by (provider_admins.id,
                   null if by SQL), created_at; primary key (provider_id, coach_id)
 coaches           − invited_by
