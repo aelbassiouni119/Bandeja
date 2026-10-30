@@ -102,6 +102,7 @@ export type DeskData = {
   admin: { provider_id: string; place_id: string | null };   // my admin row: tied to one place or the whole provider
   providers: Provider[];
   places: Place[];            // the places I administer
+  pending: { coach_id: string; name: string; created_at: string }[];   // coaches invited to the provider, not yet accepted
   coaches: Coach[];
   players: Player[];
   courts: Court[];

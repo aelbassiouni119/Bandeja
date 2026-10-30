@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useDesk } from '../lib/store';
-import { addDays, first, fmt, hm, todayIn } from '../lib/util';
+import { addDays, errMsg, first, fmt, hm, todayIn } from '../lib/util';
 import { courtName } from '../lib/derive';
 import type { Coach, Slot } from '../lib/types';
 import { Shell } from '../ui/Shell';
@@ -42,7 +42,7 @@ function Soon({ title, text }: { title: string; text: string }) {
 
 // Every coach of the provider, and a form to add one more. Only a provider-wide admin adds or removes.
 function CoachesPage() {
-  const { d, run } = useDesk();
+  const { d, reload, toast } = useDesk();
   const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [busy, setBusy] = useState(false);
   const [invite, setInvite] = useState<{ name: string; email: string } | null>(null);
   const [removing, setRemoving] = useState<Coach | null>(null);
@@ -52,10 +52,13 @@ function CoachesPage() {
     const n = name.trim(), em = email.trim().toLowerCase();
     if (busy || !em) return;
     setBusy(true);
-    const known = d.coaches.some((c) => c.email === em);
-    if (await run(() => supabase.rpc('add_coach_to_provider', { p_provider: d.admin.provider_id, p_email: em, p_name: n || null }), known ? `${first(n) || 'They'} get an invitation to accept` : `${first(n) || 'Coach'} added`)) {
-      if (!known) setInvite({ name: n, email: em }); setName(''); setEmail('');
-    }
+    // the server decides: a new email becomes a coach account (we send them the sign-up message); an existing coach gets an invitation
+    const r = await supabase.rpc('add_coach_to_provider', { p_provider: d.admin.provider_id, p_email: em, p_name: n || null });
+    if (r.error) { toast(errMsg(r.error)); setBusy(false); return; }
+    const inv = await supabase.from('pending_coaches').select('coach_id').eq('coach_id', r.data as string);
+    const invited = !!inv.data?.length;
+    await reload(); toast(invited ? `${first(n) || 'They'} already use Bandeja. They get an invitation to accept.` : `${first(n) || 'Coach'} added`);
+    if (!invited) setInvite({ name: n, email: em }); setName(''); setEmail('');
     setBusy(false);
   };
   return (
@@ -78,6 +81,9 @@ function CoachesPage() {
         ))}
         {!d.coaches.length && <p className="empty">No coaches yet.</p>}
       </div>
+      {d.pending.length > 0 && <div className="panel"><h3>Invited, waiting to accept <span className="pill open">{d.pending.length}</span></h3>
+        {d.pending.map((x) => <div className="optrow" key={x.coach_id}><div className="grow"><b>{x.name}</b> <span className="muted">· already coaches elsewhere on Bandeja</span></div></div>)}
+      </div>}
       {invite && <InviteSheet name={invite.name} email={invite.email} title={`${first(invite.name) || 'Coach'} added as a coach`} text={coachInviteText(invite.name || 'there', invite.email, d.providers[0]?.name || 'the desk')} onClose={() => setInvite(null)} />}
       {removing && <RemoveCoachSheet c={removing} onClose={() => setRemoving(null)} />}
     </div>

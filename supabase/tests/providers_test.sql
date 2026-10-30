@@ -181,3 +181,42 @@ set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-000
 select public.accept_requests(array[:'rq'::uuid], null, :'place_b3');
 select '5 confirmed on the chosen place' t, c.place_id = :'place_b3' as ok from slots s join courts c on c.id = s.court_id where s.request_id = :'rq';
 reset role;
+-- ---------------------------------------------------------------- 6. review fixes: a coach's sessions stay at their own providers; invited coaches stay private
+reset request.jwt.claim.sub;
+select id as cb1b from courts where name = 'B1 Court 1' \gset
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'ca',current_date+9,'12:00',60,'open',:'cb1b');   -- ERROR: That court is not at one of your providers.
+insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'ca',current_date+9,'12:00',60,'open',:'ca1');
+update slots set court_id = :'cb1b' where coach_id = :'ca' and day = current_date+9;                                              -- ERROR: That court is not at one of your providers.
+select '6 anna has no session at B' t, count(*) from slots s join courts c on c.id = s.court_id join places p on p.id = c.place_id where s.coach_id = :'ca' and p.provider_id = :'prov_b';   -- 0
+reset role;
+-- accept_requests refuses a place or court at a foreign provider
+update coaches set off_day_min = 1 where id = :'ca';
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.request_session(:'ca', current_date+10, '11:00') as rq2 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.accept_requests(array[:'rq2'::uuid], null, :'place_b3');     -- ERROR: That place is not one of yours.
+select public.accept_requests(array[:'rq2'::uuid], :'cb1b', null);         -- ERROR: That court is not at one of your providers.
+select public.accept_requests(array[:'rq2'::uuid], null, :'place_a1');
+select '6 accepted at own place' t, c.place_id = :'place_a1' as ok from slots s join courts c on c.id = s.court_id where s.request_id = :'rq2';
+reset role;
+-- a coach removed from a provider whose last court was there gets a court at their own provider when none is given
+reset request.jwt.claim.sub;
+update coaches set last_court_id = :'ca1' where id = :'cb';
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+insert into slots (coach_id,day,start_time,duration,status) values (:'cb',current_date+11,'12:00',60,'draft');
+reset role;
+select '6 fill picks an own-provider court' t, p.provider_id = :'prov_b' as ok from slots s join courts c on c.id = s.court_id join places p on p.id = c.place_id where s.coach_id = :'cb' and s.day = current_date+11;
+-- editing a rental outside new hours without changing its time still works
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d3';
+update rentals set paid = true, name = 'Meier', start_time = start_time, duration = duration where court_id = :'co1';
+select '6 unchanged time passes the hours guard' t, bool_and(paid) from rentals where court_id = :'co1';   -- t
+reset role;
+-- an invited coach's row stays private; the desk sees the pending name through pending_coaches
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d2';
+select public.add_coach_to_provider(:'prov_b', 'anna@x.ch');
+select '6 desk B cannot read annas row' t, count(*) from coaches where id = :'ca';                -- 0
+select '6 desk B sees anna as pending' t, name from pending_coaches where coach_id = :'ca';        -- Anna
+select '6 desk B ticks limited to own coaches' t, count(*) from coach_ticks where coach_id = :'ca';   -- 0
+reset role;

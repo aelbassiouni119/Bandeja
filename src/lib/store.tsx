@@ -36,6 +36,8 @@ async function maybe<T>(p: PromiseLike<{ data: unknown; error: unknown }>, fallb
 }
 
 const PLACE_KEY = 'bandeja-place';
+// courts by position, then name (position exists from 0016 on)
+const sortCourts = <T extends { name: string; position?: number }>(cs: T[]) => [...cs].sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.name.localeCompare(b.name));
 
 export type LoadResult = { kind: 'ok'; data: AnyData } | { kind: 'none' };
 
@@ -91,7 +93,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
     maybe<Provider[]>(supabase.from('providers').select('id,name').order('name'), []),
     maybe<Place[]>(supabase.from('places').select('*').order('position').order('name'), []),
     role === 'coach' ? maybe<ProviderCoach[]>(supabase.from('provider_coaches').select('provider_id,coach_id,status').eq('coach_id', cid), []) : Promise.resolve([] as ProviderCoach[]),
-    maybe<Data['courts']>(supabase.from('courts').select('id,name,place_id,position').order('position').order('name'), []),
+    maybe<Data['courts']>(supabase.from('courts').select('*').order('name'), []).then(sortCourts),   // select * : works before 0016 adds place_id/position
     role === 'coach' ? maybe<Data['moves']>(supabase.from('moves').select('*').eq('coach_id', cid).eq('status', 'open'), []) : Promise.resolve([] as Data['moves']),
     maybe<Data['busy']>(supabase.from('court_busy_times').select('*').gte('day', today).lte('day', addDays(today, 42)), []),
     role === 'coach' ? maybe<TestDraft[]>(supabase.from('test_drafts').select('*').eq('coach_id', cid), []) : Promise.resolve([] as TestDraft[]),
@@ -114,21 +116,22 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
 async function loadDesk(uid: string, views: View[]): Promise<DeskData> {
   // one week back, nine weeks ahead; the desk looks at days, not history
   const today = todayIn('Europe/Zurich'), from = addDays(today, -7), to = addDays(today, 63);
-  const [user, admins, providers, places, coaches, players, courts, slots, rentals, moves] = await Promise.all([
+  const [user, admins, providers, places, coaches, players, courts, pending, slots, rentals, moves] = await Promise.all([
     supabase.auth.getUser().then((r) => r.data.user),
-    must<{ provider_id: string; place_id: string | null }[]>(supabase.from('venue_admins').select('provider_id,place_id').eq('user_id', uid)),
-    must<Provider[]>(supabase.from('providers').select('id,name').order('name')),
-    must<Place[]>(supabase.from('places').select('*').order('position').order('name')),
+    maybe<{ provider_id: string; place_id: string | null }[]>(supabase.from('venue_admins').select('provider_id,place_id').eq('user_id', uid), []),
+    maybe<Provider[]>(supabase.from('providers').select('id,name').order('name'), []),
+    maybe<Place[]>(supabase.from('places').select('*').order('position').order('name'), []),
     must<Coach[]>(supabase.from('coaches').select('*').order('created_at')),
     must<Player[]>(supabase.from('players').select('*').order('name')),
-    must<DeskData['courts']>(supabase.from('courts').select('id,name,place_id,position').order('position').order('name')),
+    must<DeskData['courts']>(supabase.from('courts').select('*').order('name')).then(sortCourts),
+    maybe<DeskData['pending']>(supabase.from('pending_coaches').select('coach_id,name,created_at').order('created_at'), []),
     must<Slot[]>(supabase.from('slots').select('*').gte('day', from).lte('day', to)),
     must<DeskData['rentals']>(supabase.from('rentals').select('*').gte('day', from).lte('day', to)),
     must<DeskData['moves']>(supabase.from('moves').select('*').order('created_at', { ascending: false }).limit(100)),
   ]);
   const ids = slots.map((s) => s.id);
   const slotParty = ids.length ? must<DeskData['slotParty']>(supabase.from('slot_party').select('*').in('slot_id', ids)) : Promise.resolve([] as DeskData['slotParty']);
-  return { role: 'desk', views, me: { name: 'Desk', email: user?.email || '' }, admin: admins[0] || { provider_id: '', place_id: null }, providers, places, coaches: coaches.map((c) => ({ ...c, band_step: Number(c.band_step) })),
+  return { role: 'desk', views, me: { name: 'Desk', email: user?.email || '' }, admin: admins[0] || { provider_id: '', place_id: null }, providers, places, pending, coaches: coaches.map((c) => ({ ...c, band_step: Number(c.band_step) })),
     players: players.map((p) => ({ ...p, level: Number(p.level) })), courts, slots, slotParty: await slotParty, rentals, moves };
 }
 

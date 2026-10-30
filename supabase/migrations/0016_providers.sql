@@ -448,3 +448,152 @@ begin
   end loop;
 end $$;
 create trigger tick_provider_coaches after insert or update or delete on public.provider_coaches for each row execute function public.tick_coach();
+
+-- ---------------------------------------------------------------- E. review fixes
+-- E1. A coach's session can only sit on a court of a provider they are active at (the desk's moves pass: the desk
+-- only proposes its own courts, where the coach is active). Runs after fill_slot_court (name order).
+create or replace function public.coach_court_ok(p_coach uuid, p_court uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from courts c join places p on p.id = c.place_id
+                 join provider_coaches pc on pc.provider_id = p.provider_id
+                 where c.id = p_court and pc.coach_id = p_coach and pc.status = 'active')
+$$;
+revoke execute on function public.coach_court_ok(uuid, uuid) from public, anon, authenticated;
+create or replace function public.guard_slot_place() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.court_id is not null and (tg_op = 'INSERT' or new.court_id is distinct from old.court_id) and not public.coach_court_ok(new.coach_id, new.court_id) then
+    raise exception 'That court is not at one of your providers.';
+  end if;
+  return new;
+end $$;
+create trigger guard_slot_place before insert or update of court_id on public.slots
+  for each row execute function public.guard_slot_place();
+revoke execute on function public.guard_slot_place() from public, anon, authenticated;
+
+-- the hours guard: skip updates that leave the time and court alone (an old row outside new hours stays editable)
+create or replace function public.guard_place_hours() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare o time; c time; nm text;
+begin
+  if new.court_id is null then return new; end if;
+  if tg_op = 'UPDATE' and (new.day, new.start_time, new.duration, new.court_id) is not distinct from (old.day, old.start_time, old.duration, old.court_id) then return new; end if;
+  select p.open_time, p.close_time, p.name into o, c, nm from courts ct join places p on p.id = ct.place_id where ct.id = new.court_id;
+  if new.start_time < o or new.start_time::interval + make_interval(mins => new.duration) > c::interval then
+    raise exception '% is open % to %.', nm, to_char(o, 'HH24:MI'), to_char(c, 'HH24:MI');
+  end if;
+  return new;
+end $$;
+
+-- fill_slot_court: only courts at the coach's active providers; the last court first, then any other
+create or replace function public.fill_slot_court() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare pick uuid; last uuid;
+begin
+  if new.court_id is null then
+    select last_court_id into last from coaches where id = new.coach_id;
+    if last is not null and public.coach_court_ok(new.coach_id, last) and public.court_busy(last, new.day, new.start_time, new.duration, new.id, null) is null then
+      pick := last;
+    else
+      select c.id into pick from courts c join places p on p.id = c.place_id
+        where public.coach_court_ok(new.coach_id, c.id)
+          and public.court_busy(c.id, new.day, new.start_time, new.duration, new.id, null) is null
+        order by (p.id = (select place_id from courts where id = last)) desc, p.position, c.position, c.name limit 1;
+    end if;
+    if pick is null then raise exception 'Every court is taken at %.', to_char(new.start_time, 'HH24:MI'); end if;
+    new.court_id := pick;
+  end if;
+  return new;
+end $$;
+
+-- accept_requests: a given court or place must be one of the coach's
+create or replace function public.accept_requests(p_ids uuid[], p_court uuid default null, p_place uuid default null) returns int
+language plpgsql security definer set search_path = public as $$
+declare r booking_requests; s slots; sid uuid; n int := 0; c coaches; lost uuid; txt text; rid uuid; court uuid;
+begin
+  for rid in select id from booking_requests where id = any(p_ids) and status = 'open' loop
+    select * into r from booking_requests where id = rid;
+    if not public.is_coach(r.coach_id) then raise exception 'Not allowed.'; end if;
+    select * into c from coaches where id = r.coach_id;
+    if p_court is not null and not public.coach_court_ok(r.coach_id, p_court) then raise exception 'That court is not at one of your providers.'; end if;
+    if p_place is not null and not exists (select 1 from places p join provider_coaches pc on pc.provider_id = p.provider_id
+        where p.id = p_place and pc.coach_id = r.coach_id and pc.status = 'active') then raise exception 'That place is not one of yours.'; end if;
+    if r.slot_id is not null then
+      select * into s from slots where id = r.slot_id for update;
+      if s.status <> 'open' then raise exception 'That time was already given to someone else.'; end if;
+    end if;
+    select * into r from booking_requests where id = rid and status = 'open' for update;
+    if r.id is null then raise exception 'That request is no longer open.'; end if;
+    if r.slot_id is not null then
+      update slots set status = 'booked', booked_by = r.player_id, guests = r.guests, request_id = r.id where id = s.id;
+      sid := s.id;
+    else
+      if not exists (select 1 from work_days w where w.coach_id = r.coach_id and w.day = r.day)
+         and (select count(*) from booking_requests x where x.coach_id = r.coach_id and x.day = r.day and x.status = 'open') < c.off_day_min then
+        raise exception '% needs % requests before you can accept. Add it as a work day to accept anyway.', to_char(r.day, 'Dy DD Mon'), c.off_day_min;
+      end if;
+      sid := null;
+      court := p_court;
+      if court is null and p_place is not null then
+        select ct.id into court from courts ct where ct.place_id = p_place
+          and public.court_busy(ct.id, r.day, r.start_time, c.slot_len, null, null) is null order by ct.position, ct.name limit 1;
+        if court is null then raise exception 'Every court at % is taken at %.', (select name from places where id = p_place), to_char(r.start_time, 'HH24:MI'); end if;
+      end if;
+      insert into slots (coach_id, day, start_time, duration, kind, status, booked_by, guests, request_id, court_id)
+        values (r.coach_id, r.day, r.start_time, c.slot_len, 'private', 'booked', r.player_id, r.guests, r.id, court)
+        on conflict (coach_id, day, start_time) do nothing
+        returning id into sid;
+      if sid is null then raise exception 'There is already a slot on % at %. Move or remove it first.', r.day, r.start_time; end if;
+      insert into work_days (coach_id, day) values (r.coach_id, r.day) on conflict do nothing;
+    end if;
+    insert into slot_party (slot_id, player_id, coach_id, status)
+      select sid, rp.player_id, r.coach_id, rp.status from request_party rp where rp.request_id = r.id;
+    update booking_requests set status = 'accepted' where id = r.id;
+    txt := 'Confirmed: ' || public.when_text(r.day, r.start_time) || ' with ' || split_part(c.name, ' ', 1) || '.';
+    perform public.notify(r.coach_id, public.request_people(r.id), case when r.kind = 'group' then 'group_confirmed' else 'confirmed' end, txt, 'slot', sid);
+    if r.slot_id is not null then
+      for lost in select id from booking_requests where slot_id = r.slot_id and status = 'open' and id <> r.id for update loop
+        update booking_requests set status = 'declined', decline_reason = 'filled' where id = lost and status = 'open';
+        perform public.notify(r.coach_id, array(select x from unnest(public.request_everyone(lost)) x where x <> all (public.request_people(r.id))), 'filled',
+          public.when_text(r.day, r.start_time) || ' went to someone else. Pick another time.', 'request', lost);
+      end loop;
+    end if;
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- removing a coach also forgets a last court at that provider
+create or replace function public.remove_coach_from_provider(p_provider uuid, p_coach uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not public.is_provider_admin(p_provider) then raise exception 'Only the desk can remove coaches.'; end if;
+  delete from slots s where s.coach_id = p_coach and (s.day + s.start_time) >= public.coach_now(p_coach)
+    and s.court_id in (select c.id from courts c join places p on p.id = c.place_id where p.provider_id = p_provider);
+  get diagnostics n = row_count;
+  update coaches set last_court_id = null where id = p_coach
+    and last_court_id in (select c.id from courts c join places p on p.id = c.place_id where p.provider_id = p_provider);
+  delete from provider_coaches where provider_id = p_provider and coach_id = p_coach;
+  return n;
+end $$;
+
+-- E2. An invited coach's row stays private. The desk sees pending invitations by name only.
+drop policy coaches_desk_read on public.coaches;
+create policy coaches_desk_read on public.coaches for select to authenticated using (id in (select public.desk_coach_ids()));
+create view public.pending_coaches with (security_invoker = false) as
+  select pc.provider_id, pc.coach_id, c.name, pc.created_at
+  from public.provider_coaches pc join public.coaches c on c.id = pc.coach_id
+  where pc.status = 'invited' and pc.provider_id in (select public.my_provider_ids());
+revoke all on public.pending_coaches from anon;
+grant select on public.pending_coaches to authenticated;
+
+-- E3. ticks: a desk only hears about its own coaches
+drop policy ticks_read on public.coach_ticks;
+create policy ticks_read on public.coach_ticks for select to authenticated
+  using (public.is_coach(coach_id) or coach_id in (select public.my_coaches_as_player()) or coach_id in (select public.desk_coach_ids()));
+
+-- E4. deleting a place removes its place-tied admins instead of widening them to the whole provider
+alter table public.venue_admins drop constraint venue_admins_place_id_fkey;
+alter table public.venue_admins add constraint venue_admins_place_id_fkey foreign key (place_id) references public.places(id) on delete cascade;
+revoke execute on function public.fill_slot_court() from public, anon, authenticated;
