@@ -618,7 +618,7 @@ Expected `4 …` lines: `active`, `t`, `invited`, `0`, `Bandeja`, `2`, `5`, `1`,
 
 - [ ] **Step 5: Update the three old tests**
 
-In `supabase/tests/coaches_test.sql`: replace every `public.invite_coach(email, name)` call made by coach A with the comment `-- referrals removed in 0015` and delete the assertions on `invited_coaches` / `invited_by` (lines 14–16, 21–22, 30–32, 39, 46–47, 52, 55, 57, 63 as listed by `grep -n "invite_coach\|invited" supabase/tests/coaches_test.sql`). Keep the "late signup links coach / player" and email-guard sections intact. Replace line 55 with `update coaches set email = 'other@x.ch' where id = :'coach_a';   -- ERROR: Your email cannot be changed here.` and line 57 with `select 'coach row intact' t, email = 'coach@x.ch' as ok from coaches where id = :'coach_a';`.
+In `supabase/tests/coaches_test.sql`: replace every `public.invite_coach(email, name)` call made by coach A with the comment `-- referrals removed in 0016` and delete the assertions on `invited_coaches` / `invited_by` (lines 14–16, 21–22, 30–32, 39, 46–47, 52, 55, 57, 63 as listed by `grep -n "invite_coach\|invited" supabase/tests/coaches_test.sql`). Keep the "late signup links coach / player" and email-guard sections intact. Replace line 55 with `update coaches set email = 'other@x.ch' where id = :'coach_a';   -- ERROR: Your email cannot be changed here.` and line 57 with `select 'coach row intact' t, email = 'coach@x.ch' as ok from coaches where id = :'coach_a';`.
 
 In `supabase/tests/desk_test.sql` lines 31–32: replace with
 ```sql
