@@ -4,7 +4,7 @@
 
 **Goal:** A provider (e.g. "JPadel") owns places, each with courts, opening hours and its own calendar; the desk adds coaches, coaches pick the place per training, coach referrals go away.
 
-**Architecture:** One migration (`0015_providers.sql`, written in four parts, one per DB task) adds `providers`, `places`, `provider_coaches`, puts every court under a place and every desk admin under a provider (optionally one place), rewrites the desk's read policies to be provider/place-scoped, and replaces `invite_coach` with desk-only functions. The React app gains a "selected place" in the data context, a reusable `PickTitle` control (a heading that opens a sheet of choices when there is more than one), a desk Places page, and place-aware court pickers.
+**Architecture:** One migration (`0016_providers.sql`, written in four parts, one per DB task) adds `providers`, `places`, `provider_coaches`, puts every court under a place and every desk admin under a provider (optionally one place), rewrites the desk's read policies to be provider/place-scoped, and replaces `invite_coach` with desk-only functions. The React app gains a "selected place" in the data context, a reusable `PickTitle` control (a heading that opens a sheet of choices when there is more than one), a desk Places page, and place-aware court pickers.
 
 **Tech Stack:** Postgres (Supabase, RLS, SECURITY DEFINER functions, triggers), React 18 + TypeScript + Vite, tests via `supabase/tests/fresh.sh <file>.sql` against the docker `bandeja_pg` container.
 
@@ -35,7 +35,7 @@
 ### Task 1: Migration part A — providers, places, provider_coaches, visibility
 
 **Files:**
-- Create: `supabase/migrations/0015_providers.sql`
+- Create: `supabase/migrations/0016_providers.sql`
 - Create: `supabase/tests/providers_test.sql`
 - Modify: `docs/superpowers/specs/2026-10-30-providers-places-design.md` (one line: table stays `venue_admins`)
 
@@ -51,7 +51,7 @@ git checkout -b providers
 `supabase/tests/providers_test.sql`:
 
 ```sql
--- Providers and places (0015). Fresh database: supabase/tests/fresh.sh providers_test.sql
+-- Providers and places (0016). Fresh database: supabase/tests/fresh.sh providers_test.sql
 \set ON_ERROR_STOP 0
 insert into auth.users (id,email,email_confirmed_at) values
  ('00000000-0000-0000-0000-00000000000a','anna@x.ch',now()),
@@ -114,10 +114,10 @@ Expected: `ERROR:  relation "providers" does not exist` on the first `\gset`, th
 
 - [ ] **Step 3: Write part A of the migration**
 
-`supabase/migrations/0015_providers.sql`:
+`supabase/migrations/0016_providers.sql`:
 
 ```sql
--- 0015: providers and places. A provider (e.g. "JPadel") owns places; each place has courts and opening hours.
+-- 0016: providers and places. A provider (e.g. "JPadel") owns places; each place has courts and opening hours.
 -- The desk belongs to a provider (optionally to one place of it) and adds coaches; coaches may work for several
 -- providers and pick the place per session; players belong to their coach. Coach referrals are removed.
 -- The admin table keeps its old name venue_admins (the auth-linking triggers depend on it).
@@ -306,8 +306,8 @@ Expected: no output except the known pre-existing `Nora F | f` line in rls_test 
 In the spec, under `## Data`, change `venue_admins      → renamed provider_admins; + provider_id ...` to `venue_admins      keeps its name; + provider_id not null → providers; + place_id null → places (null = whole provider)`.
 
 ```bash
-git add supabase/migrations/0015_providers.sql supabase/tests/providers_test.sql docs/superpowers/specs/2026-10-30-providers-places-design.md
-git commit -m "0015 A: providers, places, provider_coaches; courts under places; desk admins under providers; visibility helpers"
+git add supabase/migrations/0016_providers.sql supabase/tests/providers_test.sql docs/superpowers/specs/2026-10-30-providers-places-design.md
+git commit -m "0016 A: providers, places, provider_coaches; courts under places; desk admins under providers; visibility helpers"
 ```
 
 ---
@@ -315,7 +315,7 @@ git commit -m "0015 A: providers, places, provider_coaches; courts under places;
 ### Task 2: Migration part B — desk reads only its provider and places
 
 **Files:**
-- Modify: `supabase/migrations/0015_providers.sql` (append)
+- Modify: `supabase/migrations/0016_providers.sql` (append)
 - Modify: `supabase/tests/providers_test.sql` (append section 3)
 
 **Interfaces:**
@@ -452,8 +452,8 @@ Run: `for t in desk_test moves_test courts_test overlap_test flows_test; do echo
 Expected: no output. (Existing desks are provider-wide admins of the default provider, so they still see everything in those tests.)
 
 ```bash
-git add supabase/migrations/0015_providers.sql supabase/tests/providers_test.sql
-git commit -m "0015 B: desk policies scoped to the admin's provider and places; moves only between own courts"
+git add supabase/migrations/0016_providers.sql supabase/tests/providers_test.sql
+git commit -m "0016 B: desk policies scoped to the admin's provider and places; moves only between own courts"
 ```
 
 ---
@@ -461,7 +461,7 @@ git commit -m "0015 B: desk policies scoped to the admin's provider and places; 
 ### Task 3: Migration part C — desk adds and removes coaches; referrals removed
 
 **Files:**
-- Modify: `supabase/migrations/0015_providers.sql` (append)
+- Modify: `supabase/migrations/0016_providers.sql` (append)
 - Modify: `supabase/tests/providers_test.sql` (append section 4)
 - Modify: `supabase/tests/coaches_test.sql`, `supabase/tests/desk_test.sql`, `supabase/tests/flows_test.sql` (replace `invite_coach` / `invited_by` / `invited_coaches`)
 
@@ -635,8 +635,8 @@ Expected: no output.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add supabase/migrations/0015_providers.sql supabase/tests/
-git commit -m "0015 C: desk adds/removes coaches per provider, coaches accept or decline; coach referrals removed"
+git add supabase/migrations/0016_providers.sql supabase/tests/
+git commit -m "0016 C: desk adds/removes coaches per provider, coaches accept or decline; coach referrals removed"
 ```
 
 ---
@@ -644,7 +644,7 @@ git commit -m "0015 C: desk adds/removes coaches per provider, coaches accept or
 ### Task 4: Migration part D — places and courts management, opening hours, place-aware court picking
 
 **Files:**
-- Modify: `supabase/migrations/0015_providers.sql` (append)
+- Modify: `supabase/migrations/0016_providers.sql` (append)
 - Modify: `supabase/tests/providers_test.sql` (append section 5)
 
 **Interfaces:**
@@ -880,8 +880,8 @@ Run: `for t in rls_test admins_test requests_test coaches_test names_test courts
 Expected: only `Nora F | f` under rls_test. If a suite inserts slots ending after 23:00 (e.g. 22:00 + 90), that is now a real refusal: change the test's time to 21:00 and note the ruling.
 
 ```bash
-git add supabase/migrations/0015_providers.sql supabase/tests/providers_test.sql supabase/tests/
-git commit -m "0015 D: places and courts management, opening hours, place-aware court picking, accept_requests(p_place)"
+git add supabase/migrations/0016_providers.sql supabase/tests/providers_test.sql supabase/tests/
+git commit -m "0016 D: places and courts management, opening hours, place-aware court picking, accept_requests(p_place)"
 ```
 
 ---
@@ -1279,10 +1279,10 @@ In `src/player/Book.tsx`: `const multi = d.places.length > 1;` in `BookPage`; in
 - [ ] **Step 2: README and status**
 
 README: in the desk paragraph (line 31) replace "invites coaches" with "adds coaches to its provider and shapes its places (name, opening hours, courts)"; add to the migration list:
-`- \`supabase/migrations/0015_providers.sql\` — providers and places: \`providers\`, \`places\` (opening hours), \`provider_coaches\`; courts belong to a place, desk admins to a provider (optionally one place: \`add_venue_admin(email, provider, place)\`); desk-only \`add_coach_to_provider\`, \`remove_coach_from_provider\`, \`add_place\`, \`set_place_hours\`, \`add_court\`, \`remove_court\`; coaches \`accept_provider\` / \`decline_provider\`; \`accept_requests(p_ids, p_court, p_place)\`; coach referrals removed.`
+`- \`supabase/migrations/0016_providers.sql\` — providers and places: \`providers\`, \`places\` (opening hours), \`provider_coaches\`; courts belong to a place, desk admins to a provider (optionally one place: \`add_venue_admin(email, provider, place)\`); desk-only \`add_coach_to_provider\`, \`remove_coach_from_provider\`, \`add_place\`, \`set_place_hours\`, \`add_court\`, \`remove_court\`; coaches \`accept_provider\` / \`decline_provider\`; \`accept_requests(p_ids, p_court, p_place)\`; coach referrals removed.`
 Add `providers_test.sql` to the test list sentence. Update the SQL-editor instructions: `select public.add_venue_admin('desk@email.com', 'JPadel');`.
 
-`.claude/status.md`: Standing: providers/places on branch `providers`, PR open, 0015 not pushed. Next: Amin reviews, pushes 0015 with `supabase db push --linked --yes -p …`, renames the default provider/place in the Places page. Blocked: nothing.
+`.claude/status.md`: Standing: providers/places on branch `providers`, PR open, 0016 not pushed. Next: Amin reviews, pushes 0016 with `supabase db push --linked --yes -p …`, renames the default provider/place in the Places page. Blocked: nothing.
 
 - [ ] **Step 3: Full verification**
 
@@ -1304,7 +1304,7 @@ gh pr create --title "Providers and places: desk adds coaches, coaches pick the 
 - Desk: Places page (name, hours, courts), place picker on Courts, Add a coach / Remove per provider. Admins can be tied to one place.
 - Coach: provider control and place heading (hidden with one choice), invitations from other providers, Add slot and Courts follow the selected place and its hours.
 - Coach referrals removed.
-- Migration 0015 (not yet pushed to production). Tests: supabase/tests/providers_test.sql, all suites green.
+- Migration 0016 (not yet pushed to production). Tests: supabase/tests/providers_test.sql, all suites green.
 
 ## After merging
 `supabase db push --linked --yes -p '…'`, then rename the default provider/place ("Bandeja") from the desk Places page.

@@ -50,6 +50,8 @@ export type Assessment = {
   fed: Record<string, number>; pressure: Record<string, number>; total: number; max_total: number; level: number; weak: string | null; created_at: string;
 };
 export type Ask = { id: string; player_id: string; text: string; status: 'open' | 'planned'; created_at: string };
+// an unfinished level test, one per player; coach only
+export type TestDraft = { coach_id: string; player_id: string; scores: Record<string, number>; fed: Record<string, number>; pressure: Record<string, number>; updated_at: string };
 
 export type View = 'coach' | 'player' | 'desk';
 export type Court = { id: string; name: string };
@@ -84,6 +86,7 @@ export type Data = {
   reviewPrivate: ReviewPrivate[];
   assessments: Assessment[];
   asks: Ask[];
+  drafts: TestDraft[];          // coach: unfinished level tests; player: empty
   dayCounts: Record<string, number>; // open requests per day (all players, counts only)
   notifications: Notification[];     // player: own, newest first. coach: empty
 };

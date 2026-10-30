@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { supabase } from './supabase';
-import type { Data, DeskData, Coach, InvitedCoach, Player, Slot, View } from './types';
+import type { Data, DeskData, Coach, InvitedCoach, Player, Slot, TestDraft, View } from './types';
 import { addDays, errMsg, nowKeyIn, todayIn } from './util';
 
 type AnyData = Data | DeskData;
@@ -63,7 +63,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
   const cid = coach.id, today = todayIn(coach.timezone || 'Europe/Zurich'), since = addDays(today, -28);
   const q = <T,>(table: string, cols = '*') => must<T[]>(supabase.from(table).select(cols).eq('coach_id', cid));
   const [players, cards, history, groups, members, skills, options, workDays, releases, slots, slotParty, requests, reqParty,
-    reviews, reviewPrivate, assessments, asks, counts, notifications, invitedCoaches, courts, moves, busy] = await Promise.all([
+    reviews, reviewPrivate, assessments, asks, counts, notifications, invitedCoaches, courts, moves, busy, drafts] = await Promise.all([
     role === 'coach' ? q<Player>('players') : Promise.resolve([me!]),
     q<Data['cards'][number]>('player_cards'),
     q<Data['history'][number]>('level_history'),
@@ -87,6 +87,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
     maybe<Data['courts']>(supabase.from('courts').select('id,name').order('name'), []),
     role === 'coach' ? maybe<Data['moves']>(supabase.from('moves').select('*').eq('coach_id', cid).eq('status', 'open'), []) : Promise.resolve([] as Data['moves']),
     maybe<Data['busy']>(supabase.from('court_busy_times').select('*').gte('day', today).lte('day', addDays(today, 42)), []),
+    role === 'coach' ? maybe<TestDraft[]>(supabase.from('test_drafts').select('*').eq('coach_id', cid), []) : Promise.resolve([] as TestDraft[]),
   ]);
   const num = (v: unknown) => Number(v);
   return {
@@ -98,7 +99,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
       workDays: workDays.map((w) => w.day), releases, slots, slotParty, requests, reqParty, reviews, reviewPrivate,
       assessments: assessments.map((a) => ({ ...a, level: num(a.level) })), asks,
       dayCounts: Object.fromEntries(counts.map((c) => [c.day, c.n])),
-      notifications, invitedCoaches, courts, moves, busy,
+      notifications, invitedCoaches, courts, moves, busy, drafts,
     },
   };
 }

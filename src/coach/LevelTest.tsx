@@ -1,29 +1,41 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
-import { errMsg, levelFrom, lv } from '../lib/util';
+import { errMsg, first, levelFrom, lv, rel } from '../lib/util';
 import { Avatar, Breakdown, Sheet, SheetHead } from '../ui/kit';
 
 // Hassan's level test: 7 (editable) skills scored 1–5, with optional 10-ball counts per stage.
 export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: boolean; onClose: () => void }) {
-  const { d, today, run } = useApp();
+  const { d, today, run, toast } = useApp();
   const p = d.players.find((x) => x.id === pid)!;
-  const [scores, setScores] = useState<Record<string, number>>({});
-  const [fed, setFed] = useState<Record<string, number>>({});
-  const [press, setPress] = useState<Record<string, number>>({});
+  const draft = d.drafts.find((x) => x.player_id === pid);
+  const [scores, setScores] = useState<Record<string, number>>(draft?.scores || {});
+  const [fed, setFed] = useState<Record<string, number>>(draft?.fed || {});
+  const [press, setPress] = useState<Record<string, number>>(draft?.pressure || {});
+  // Every tap is kept: the draft row is written 600 ms after the last change, so closing the sheet loses nothing.
+  const dirty = useRef(false), saved = useRef(false);
+  useEffect(() => {
+    if (!dirty.current || saved.current) return;
+    const t = window.setTimeout(() => { if (saved.current) return; supabase.from('test_drafts').upsert({ coach_id: d.coach.id, player_id: pid, scores, fed, pressure: press }, { onConflict: 'player_id' }).then(() => {}); }, 600);
+    return () => window.clearTimeout(t);
+  }, [scores, fed, press, d.coach.id, pid]);
+  const touch = () => { dirty.current = true; };
+  const close = () => { if (!saved.current && (Object.keys(scores).length || Object.keys(fed).length || Object.keys(press).length)) toast(`Paused. Continue ${first(p.name)}'s test from the Players tab.`); onClose(); };
   const [result, setResult] = useState(false);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
   const skills = d.skills, maxPts = skills.reduce((t, s) => t + s.weight * 5, 0);
   const done = skills.filter((s) => scores[s.name]).length, partial = skills.reduce((t, s) => t + (scores[s.name] || 0) * s.weight, 0);
   const r = levelFrom(scores, skills, d.coach);
   const weights = Object.fromEntries(skills.map((s) => [s.name, s.weight]));
-  const bump = (set: typeof setFed, k: string, delta: number) => set((o) => ({ ...o, [k]: o[k] == null ? (delta > 0 ? 1 : 0) : Math.min(10, Math.max(0, o[k] + delta)) }));
+  const bump = (set: typeof setFed, k: string, delta: number) => { touch(); set((o) => ({ ...o, [k]: o[k] == null ? (delta > 0 ? 1 : 0) : Math.min(10, Math.max(0, o[k] + delta)) })); };
 
   async function save(apply: boolean) {
     setBusy(true); setErr('');
     try {
       const ins = await supabase.from('assessments').insert({ coach_id: d.coach.id, player_id: pid, day: today, scores, weights, fed, pressure: press, total: r.total, max_total: r.max, level: r.level, weak: r.weak });
       if (ins.error) throw ins.error;
+      saved.current = true;
+      await supabase.from('test_drafts').delete().eq('player_id', pid);
       const ok = await run(async () => {
         if (!apply) return { error: null };
         const a = await supabase.from('players').update({ level: r.level }).eq('id', pid); if (a.error) return a;
@@ -34,13 +46,13 @@ export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: bo
   }
 
   if (!skills.length) return (
-    <Sheet onClose={onClose} labelledBy="lt-h"><SheetHead id="lt-h" title="Level test" onClose={onClose} />
+    <Sheet onClose={close} labelledBy="lt-h"><SheetHead id="lt-h" title="Level test" onClose={close} />
       <p className="empty">Add skills to your level test in Settings first.</p></Sheet>
   );
 
   if (result) return (
-    <Sheet onClose={onClose} labelledBy="lt-h">
-      <SheetHead id="lt-h" eyebrow="Level test result" title={p.name} onClose={onClose} avatar={<Avatar name={p.name} path={p.photo_path} />} />
+    <Sheet onClose={close} labelledBy="lt-h">
+      <SheetHead id="lt-h" eyebrow="Level test result" title={p.name} onClose={close} avatar={<Avatar name={p.name} path={p.photo_path} />} />
       <div className="result"><span className="eyebrow">Suggested level</span><div className="v">{lv(r.level)}</div><div className="muted">{r.total} of {r.max} points · band {r.base}</div></div>
       {r.weak && <p className="flagline">Weakest-link rule applied: {r.weak} is 2 or more points below the rest, so the level drops by 0.5.</p>}
       {r.level > 5 && <p className="flagline">Above level 5, a 1-on-1 test isn't enough. Confirm with match play against players of a known level.</p>}
@@ -57,8 +69,9 @@ export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: bo
   );
 
   return (
-    <Sheet onClose={onClose} labelledBy="lt-h">
-      <SheetHead id="lt-h" eyebrow="Level test · about 60 min" title={p.name} onClose={onClose} avatar={<Avatar name={p.name} path={p.photo_path} />} />
+    <Sheet onClose={close} labelledBy="lt-h">
+      <SheetHead id="lt-h" eyebrow={draft ? `Level test · continued from ${rel(draft.updated_at.slice(0, 10), today)}` : 'Level test · about 60 min'} title={p.name} onClose={close} avatar={<Avatar name={p.name} path={p.photo_path} />} />
+      <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>Your taps are kept. Close any time and continue later from the Players tab.</p>
       <details className="guide"><summary>How to run the test</summary>
         <ol>
           <li>Warm-up, 5–10 min. Rally freely and get a first impression. Don't score yet.</li>
@@ -84,7 +97,7 @@ export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: bo
             </div>
             <div className="five">{[1, 2, 3, 4, 5].map((n) => (
               <button key={n} type="button" className={n === v ? 'on' : ''} title={s.descriptions[n - 1]} aria-label={`${s.name} ${n}: ${s.descriptions[n - 1]}`}
-                onClick={() => setScores({ ...scores, [s.name]: n })}>{n}</button>
+                onClick={() => { touch(); setScores({ ...scores, [s.name]: n }); }}>{n}</button>
             ))}</div>
             <p className="desc">{v ? <><b>{v}</b> · {s.descriptions[v - 1]}</> : 'Final score, mainly from pressure and live play'}</p>
           </div>
