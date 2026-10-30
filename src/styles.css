@@ -589,3 +589,14 @@ a.back:hover{color:var(--fg)}
 @media (max-width:999px){.toast{top:calc(12px + env(safe-area-inset-top,0px));bottom:auto}}
 
 .sheet .cg{--cw:56px}
+
+/* pick title: a heading or eyebrow that opens a sheet of choices */
+.ptitle{border:0;background:none;padding:0;text-align:left;color:var(--fg);display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.ptitle.h2{font-size:30px;font-weight:750}
+.ptitle.eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:650;color:var(--muted)}
+.ptitle:hover{color:var(--accent)}
+.plist{display:flex;flex-direction:column;gap:6px}
+.plist button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:1px solid var(--line);background:var(--surface);border-radius:var(--r);padding:12px 14px;text-align:left}
+.plist button[aria-pressed="true"]{border-color:var(--fg)}
+.plist button .muted{font-size:13px}
+.slot .pl{margin-left:5px;font-size:10.5px;color:var(--muted)}

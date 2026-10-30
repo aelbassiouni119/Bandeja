@@ -206,3 +206,29 @@ export function Appearance() {
     </div>
   );
 }
+
+// ---------- pick title ----------
+// A heading that is also a picker: with one option it is plain text; with more it shows a chevron and opens a sheet.
+export function PickTitle({ options, value, onChange, as = 'h2', label }: {
+  options: { id: string; name: string; detail?: string }[]; value: string | null; onChange: (id: string) => void; as?: 'h2' | 'eyebrow'; label: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const cur = options.find((o) => o.id === value) || options[0];
+  if (!cur) return null;
+  if (options.length < 2) return as === 'h2' ? <h2 className="h2">{cur.name}</h2> : <span className="eyebrow">{cur.name}</span>;
+  return (
+    <>
+      <button type="button" className={'ptitle ' + as} aria-haspopup="dialog" aria-label={`${label}: ${cur.name}. Change`} onClick={() => setOpen(true)}>{cur.name} <span aria-hidden="true">⌄</span></button>
+      {open && (
+        <Sheet onClose={() => setOpen(false)} labelledBy="pt-h">
+          <SheetHead id="pt-h" title={label} onClose={() => setOpen(false)} />
+          <div className="plist">{options.map((o) => (
+            <button key={o.id} type="button" aria-pressed={o.id === cur.id} onClick={() => { onChange(o.id); setOpen(false); }}>
+              <b>{o.name}</b>{o.detail && <span className="muted">{o.detail}</span>}
+            </button>
+          ))}</div>
+        </Sheet>
+      )}
+    </>
+  );
+}

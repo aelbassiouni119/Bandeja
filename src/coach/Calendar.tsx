@@ -2,15 +2,27 @@ import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Move, Request, Release, Slot } from '../lib/types';
-import { addDays, D, first, fmt, fmtDT, hm, short, TIMES, WD, WDL } from '../lib/util';
-import { anyCourtFree, courtFree, courtName, groupName, inRequest, isWork, nameOf, offState, peopleText, photoOf, reqsOn, requestsOnSlot, seatsTaken, slotLabel, slotsOn } from '../lib/derive';
+import { addDays, D, first, fmt, fmtDT, hm, short, timesFor, WD, WDL } from '../lib/util';
+import { anyCourtFree, courtFree, courtName, courtsAt, groupName, inRequest, isWork, nameOf, offState, peopleText, photoOf, placeOfCourt, reqsOn, requestsOnSlot, seatsTaken, slotLabel, slotsOn } from '../lib/derive';
 import { CourtsSheet } from '../ui/CourtsSheet';
-import { Avatar, Sheet, SheetHead } from '../ui/kit';
+import { Avatar, PickTitle, Sheet, SheetHead } from '../ui/kit';
 
 const baseMonday = (today: string) => { const wd = D(today).getDay(); return addDays(today, wd === 0 ? 1 : 1 - wd); };
 
+// Places the coach works at (active providers only); more than one means sessions carry a place tag.
+const myPlaces = (d: { places: { provider_id: string }[]; links: { status: string; provider_id: string }[] }) =>
+  d.places.filter((p) => d.links.some((l) => l.status === 'active' && l.provider_id === p.provider_id));
+
 export function CoachCalendar() {
-  const { d, today, run } = useApp();
+  const { d, today, run, place, setPlace } = useApp();
+  const active = d.links.filter((l) => l.status === 'active').map((l) => l.provider_id);
+  const invites = d.links.filter((l) => l.status === 'invited');
+  const providers = d.providers.filter((p) => active.includes(p.id));
+  const providerId = place ? place.provider_id : providers[0]?.id || null;
+  const placesHere = d.places.filter((p) => p.provider_id === providerId);
+  const sessionsToday = (pid: string) => d.slots.filter((s) => s.day === today && placeOfCourt(d, s.court_id)?.id === pid).length;
+  const pickProvider = (pid: string) => { const firstPlace = d.places.find((p) => p.provider_id === pid); if (firstPlace) setPlace(firstPlace.id); };
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const [off, setOff] = useState(0);
   const [adding, setAdding] = useState<string | null>(null);
   const [relOpen, setRelOpen] = useState(false);
@@ -27,7 +39,15 @@ export function CoachCalendar() {
   return (
     <div className="stack-v">
       <div className="cal-head">
-        <div><h2 className="h2">Calendar</h2><p className="muted sub">Every week is different: tap a day's label to add it as a work day or remove it. Adding a slot also marks the day.</p></div>
+        <div>
+          {providers.length > 1 && <PickTitle as="eyebrow" label="Provider" value={providerId} onChange={pickProvider}
+            options={providers.map((p) => ({ id: p.id, name: p.name, detail: plural(d.places.filter((x) => x.provider_id === p.id).length, 'place') }))} />}
+          {placesHere.length > 1
+            ? <PickTitle label="Place" value={place?.id || null} onChange={setPlace}
+                options={placesHere.map((p) => ({ id: p.id, name: p.name, detail: `${plural(courtsAt(d, p.id).length, 'court')} · ${plural(sessionsToday(p.id), 'session')} today` }))} />
+            : <h2 className="h2">{placesHere.length === 1 && providers.length > 1 ? placesHere[0].name : 'Calendar'}</h2>}
+          <p className="muted sub">Every week is different: tap a day's label to add it as a work day or remove it. Adding a slot also marks the day.</p>
+        </div>
         <div className="tools" style={{ alignItems: 'center' }}>
           <div className="weeknav">
             <button className="icon-btn" aria-label="Previous week" disabled={off <= 0} onClick={() => { setOff(off - 1); setAdding(null); }}>‹</button>
@@ -38,6 +58,7 @@ export function CoachCalendar() {
           <button className={'btn' + (drafts.length ? ' primary' : '')} disabled={!drafts.length} onClick={() => setRelOpen(true)}>Release new slots{drafts.length ? ` (${drafts.length})` : ''}</button>
         </div>
       </div>
+      {invites.map((l) => <ProviderInviteBanner key={l.provider_id} providerId={l.provider_id} />)}
       {d.moves.map((m) => <MoveBanner key={m.id} m={m} />)}
       {live.map((r) => <ReleaseBanner key={r.id} r={r} onPost={() => setWa(r)} />)}
       <div className="legend">
@@ -54,8 +75,24 @@ export function CoachCalendar() {
   );
 }
 
+// Another provider added this coach. Nothing changes until they accept.
+function ProviderInviteBanner({ providerId }: { providerId: string }) {
+  const { d, run } = useApp();
+  const name = d.providers.find((p) => p.id === providerId)?.name || 'A padel provider';
+  const [busy, setBusy] = useState(false);
+  const answer = async (ok: boolean) => { if (busy) return; setBusy(true); await run(() => supabase.rpc(ok ? 'accept_provider' : 'decline_provider', { p_provider: providerId }), ok ? `You now coach at ${name}.` : 'Declined'); setBusy(false); };
+  return (
+    <div className="banner"><span className="pulse" aria-hidden="true" />
+      <div className="b-body"><b>{name} added you as a coach</b><div className="muted" style={{ fontSize: 13.5 }}>Accept to see their places and courts and plan sessions there.</div></div>
+      <button className="btn" disabled={busy} onClick={() => answer(false)}>Decline</button>
+      <button className="btn primary" disabled={busy} onClick={() => answer(true)}>Accept</button>
+    </div>
+  );
+}
+
 function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boolean; setAdding: (d: string | null) => void; toggle: () => void }) {
   const { d, today, run } = useApp();
+  const multi = myPlaces(d).length > 1;
   const work = isWork(d, day), past = day < today, ss = slotsOn(d, day), rs = reqsOn(d, day).filter((r) => !r.slot_id), o = offState(d, day);
   const [sheet, setSheet] = useState<Slot | null>(null);
   const [assign, setAssign] = useState<Request | null>(null);
@@ -87,7 +124,7 @@ function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boole
           return (
           <div key={s.id} className={'slot ' + s.status + (s.kind === 'group' ? ' group' : '') + (rq ? ' has-rq' : '')} onClick={rq ? () => setSheet(s) : undefined} role={rq ? 'button' : undefined} tabIndex={rq ? 0 : undefined}
             onKeyDown={rq ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet(s); } } : undefined} aria-label={rq ? `${hm(s.start_time)}: ${rq} request${rq === 1 ? '' : 's'}. Open` : undefined}>
-            <span className="t">{hm(s.start_time)}</span><span className="l" title={slotLabel(d, s) + (courtName(d, s.court_id) ? ' · ' + courtName(d, s.court_id) : '')}>{slotLabel(d, s)}{s.court_id && <span className="ct">{courtName(d, s.court_id)?.replace('Court ', 'C')}</span>}</span>
+            <span className="t">{hm(s.start_time)}</span><span className="l" title={slotLabel(d, s) + (courtName(d, s.court_id) ? ' · ' + courtName(d, s.court_id) : '')}>{slotLabel(d, s)}{s.court_id && <span className="ct">{courtName(d, s.court_id)?.replace('Court ', 'C')}</span>}{multi && <span className="pl">{placeOfCourt(d, s.court_id)?.name}</span>}</span>
             {rq > 0 && <span className="n">{rq}</span>}
             {!past && !rq && !(s.status === 'booked' && s.kind === 'private') && <button className="x" aria-label={`Remove ${hm(s.start_time)} slot`} onClick={() => run(() => supabase.from('slots').delete().eq('id', s.id), 'Slot removed')}>×</button>}
           </div>
@@ -136,14 +173,16 @@ function SlotRequestsSheet({ slot, onClose }: { slot: Slot; onClose: () => void 
 
 // Which court a confirmed off-calendar session goes on.
 function CourtSheet({ n, onPick, onClose }: { n: number; onPick: (cid: string) => Promise<void>; onClose: () => void }) {
-  const { d } = useApp();
+  const { d, place } = useApp();
+  const courts = courtsAt(d, place?.id || null);
   const [busy, setBusy] = useState(false);
   const pick = async (cid: string) => { if (busy) return; setBusy(true); await onPick(cid); setBusy(false); };
   return (
     <Sheet onClose={onClose} labelledBy="ct-h">
       <SheetHead id="ct-h" eyebrow={n > 1 ? `${n} sessions` : 'Confirm'} title="Which court?" onClose={onClose} />
-      <div className="pick">{d.courts.map((c) => <button key={c.id} type="button" disabled={busy} aria-pressed={c.id === d.coach.last_court_id} onClick={() => pick(c.id)}>{c.name}</button>)}</div>
-      {!d.courts.length && <p className="empty">No courts set up yet.</p>}
+      <div className="pick">{courts.map((c) => <button key={c.id} type="button" disabled={busy} aria-pressed={c.id === d.coach.last_court_id} onClick={() => pick(c.id)}>{c.name}</button>)}</div>
+      {!courts.length && <p className="empty">No courts set up yet.</p>}
+      {place && myPlaces(d).length > 1 && <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>At {place.name}. Change the place from the calendar heading.</p>}
     </Sheet>
   );
 }
@@ -163,16 +202,19 @@ function AssignSheet({ r, onClose }: { r: Request; onClose: () => void }) {
 }
 
 function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
-  const { d, run } = useApp();
+  const { d, run, place } = useApp();
   const taken = slotsOn(d, day).map((s) => hm(s.start_time));
-  const [time, setTime] = useState(TIMES.find((t) => t >= '17:00' && !taken.includes(t)) || '17:00');
-  const [kind, setKind] = useState('private');
+  const courts = courtsAt(d, place?.id || null);
   const [len, setLen] = useState(String(d.coach.slot_len));
+  const times = timesFor(place, Number(len));
+  const [time, setTime] = useState(times.find((t) => t >= '17:00' && !taken.includes(t)) || times[0] || '17:00');
+  const [kind, setKind] = useState('private');
   const [court, setCourt] = useState(() => {
     const free = (id: string) => courtFree(d, id, day, time, d.coach.slot_len);
-    const last = d.coach.last_court_id;
-    return (last && free(last) ? last : d.courts.find((c) => free(c.id))?.id) || last || d.courts[0]?.id || '';
+    const last = d.coach.last_court_id && courts.some((c) => c.id === d.coach.last_court_id) ? d.coach.last_court_id : null;
+    return (last && free(last) ? last : courts.find((c) => free(c.id))?.id) || last || courts[0]?.id || '';
   });
+  const pickLen = (v: string) => { setLen(v); const tt = timesFor(place, Number(v)); if (!tt.includes(time)) setTime(tt[tt.length - 1] || time); };
   async function save() {
     const priv = kind === 'private';
     const ok = await run(async () => {
@@ -184,10 +226,10 @@ function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
   }
   return (
     <div className="dadd">
-      <select aria-label="Start time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => { const free = !court || courtFree(d, court, day, t, Number(len)); return <option key={t} disabled={taken.includes(t) || !free}>{t}{free ? '' : ' · taken'}</option>; })}</select>
-      <select aria-label="Length" value={len} onChange={(e) => setLen(e.target.value)}>{['60', '90', '120'].map((v) => <option key={v} value={v}>{v} min</option>)}</select>
-      <select aria-label="Court" value={court} onChange={(e) => setCourt(e.target.value)}>{d.courts.map((c) => { const free = courtFree(d, c.id, day, time, Number(len)); return <option key={c.id} value={c.id}>{c.name}{free ? '' : ' · taken'}</option>; })}</select>
-      {!anyCourtFree(d, day, time, Number(len)) && <span className="muted" style={{ fontSize: 12 }}>Every court is taken at {time}.</span>}
+      <select aria-label="Start time" value={time} onChange={(e) => setTime(e.target.value)}>{times.map((t) => { const free = !court || courtFree(d, court, day, t, Number(len)); return <option key={t} disabled={taken.includes(t) || !free}>{t}{free ? '' : ' · taken'}</option>; })}</select>
+      <select aria-label="Length" value={len} onChange={(e) => pickLen(e.target.value)}>{['60', '90', '120'].map((v) => <option key={v} value={v}>{v} min</option>)}</select>
+      <select aria-label="Court" value={court} onChange={(e) => setCourt(e.target.value)}>{courts.map((c) => { const free = courtFree(d, c.id, day, time, Number(len)); return <option key={c.id} value={c.id}>{c.name}{free ? '' : ' · taken'}</option>; })}</select>
+      {!anyCourtFree(d, day, time, Number(len), place?.id) && <span className="muted" style={{ fontSize: 12 }}>Every court is taken at {time}.</span>}
       <select aria-label="Session type" value={kind} onChange={(e) => setKind(e.target.value)}>
         <option value="private">Private · players can request it</option>
         {d.groups.map((g) => <option key={g.id} value={g.id}>Group · {g.name}</option>)}

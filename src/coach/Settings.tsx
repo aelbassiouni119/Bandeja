@@ -39,7 +39,25 @@ export function CoachSettings() {
       <OptionsEditor />
       <TestEditor />
       <AccountPanel />
+      <WherePanel />
       <Appearance />
+    </div>
+  );
+}
+
+// The providers this coach works for, and their places. Adding and removing is done by each provider's desk.
+function WherePanel() {
+  const { d } = useApp();
+  const active = d.links.filter((l) => l.status === 'active').map((l) => l.provider_id);
+  const providers = d.providers.filter((p) => active.includes(p.id));
+  return (
+    <div className="panel"><h3>Where you coach</h3>
+      {providers.map((p) => (
+        <div className="optrow" key={p.id}><div className="grow"><b>{p.name}</b>
+          <div className="muted" style={{ fontSize: 13 }}>{d.places.filter((x) => x.provider_id === p.id).map((x) => x.name).join(' · ') || 'No places yet'}</div></div></div>
+      ))}
+      {!providers.length && <p className="empty">No provider yet. The desk of a padel provider adds you with your email.</p>}
+      <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>A provider's desk adds and removes coaches. Ask them if something is missing.</p>
     </div>
   );
 }
