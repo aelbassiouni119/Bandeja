@@ -4,12 +4,13 @@ import { supabase } from '../lib/supabase';
 import { useDesk } from '../lib/store';
 import { addDays, first, fmt, hm, todayIn } from '../lib/util';
 import { courtName } from '../lib/derive';
-import type { Slot } from '../lib/types';
+import type { Coach, Slot } from '../lib/types';
 import { Shell } from '../ui/Shell';
-import { Appearance, Avatar } from '../ui/kit';
+import { Appearance, Avatar, Sheet, SheetHead } from '../ui/kit';
 import { AccountPanel } from '../ui/Account';
 import { InviteSheet, coachInviteText } from '../coach/Players';
 import { CourtsPage } from './Courts';
+import { PlacesPage } from './Places';
 
 export function DeskApp() {
   const { d } = useDesk();
@@ -17,6 +18,7 @@ export function DeskApp() {
     <Shell section="Desk" me={{ name: d.me.name, photo: null, sub: d.me.email, to: '/settings' }} nav={[
       { to: '/calendar', label: 'Courts', icon: 'calendar', badge: d.moves.filter((m) => m.status === 'open').length },
       { to: '/coaches', label: 'Coaches', icon: 'players' },
+      { to: '/places', label: 'Places', icon: 'home' },
       { to: '/customers', label: 'Customers', icon: 'groups' },
       { to: '/tournaments', label: 'Tournaments', icon: 'asks' },
       { to: '/settings', label: 'Settings', icon: 'settings' },
@@ -24,6 +26,7 @@ export function DeskApp() {
       <Routes>
         <Route path="/calendar" element={<CourtsPage />} />
         <Route path="/coaches" element={<CoachesPage />} />
+        <Route path="/places" element={<PlacesPage />} />
         <Route path="/customers" element={<CustomersPage />} />
         <Route path="/tournaments" element={<Soon title="Tournaments" text="Coming soon." />} />
         <Route path="/settings" element={<div className="set"><AccountPanel /><Appearance /></div>} />
@@ -37,40 +40,62 @@ function Soon({ title, text }: { title: string; text: string }) {
   return <div className="stack-v"><div className="head-row"><div><h2 className="h2">{title}</h2></div></div><p className="empty">{text}</p></div>;
 }
 
-// Every coach of the venue, and a form to invite one more.
+// Every coach of the provider, and a form to add one more. Only a provider-wide admin adds or removes.
 function CoachesPage() {
   const { d, run } = useDesk();
   const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [busy, setBusy] = useState(false);
   const [invite, setInvite] = useState<{ name: string; email: string } | null>(null);
+  const [removing, setRemoving] = useState<Coach | null>(null);
+  const wide = d.admin.place_id === null;
   const count = (cid: string) => d.players.filter((p) => p.coach_id === cid).length;
   const add = async () => {
     const n = name.trim(), em = email.trim().toLowerCase();
-    if (busy || !n || !em) return;
+    if (busy || !em) return;
     setBusy(true);
-    if (await run(() => supabase.rpc('invite_coach', { p_email: em, p_name: n }), `${first(n)} added`)) { setInvite({ name: n, email: em }); setName(''); setEmail(''); }
+    const known = d.coaches.some((c) => c.email === em);
+    if (await run(() => supabase.rpc('add_coach_to_provider', { p_provider: d.admin.provider_id, p_email: em, p_name: n || null }), known ? `${first(n) || 'They'} get an invitation to accept` : `${first(n) || 'Coach'} added`)) {
+      if (!known) setInvite({ name: n, email: em }); setName(''); setEmail('');
+    }
     setBusy(false);
   };
   return (
-    <div className="stack-v"><div className="head-row"><div><h2 className="h2">Coaches</h2></div></div>
-      <div className="panel"><h3>Invite a coach</h3><div className="tp">
-        <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>They get their own calendar and players. One email is either a coach or a player.</p>
+    <div className="stack-v"><div className="head-row"><div><h2 className="h2">Coaches</h2><p className="muted sub">{d.providers[0]?.name}</p></div></div>
+      {wide && <div className="panel"><h3>Add a coach</h3><div className="tp">
+        <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>They sign up with this email and get their own calendar and players. A coach who already uses Bandeja gets an invitation to accept instead.</p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <input type="text" style={{ flex: '1 1 160px', width: 'auto' }} placeholder="Name" aria-label="Coach name" value={name} onChange={(e) => setName(e.target.value)} />
           <input type="email" style={{ flex: '1 1 200px', width: 'auto' }} placeholder="name@example.com" aria-label="Coach email" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
-          <button className="btn primary" onClick={add} disabled={busy || !name.trim() || !email.trim()}>Invite</button>
+          <button className="btn primary" onClick={add} disabled={busy || !email.trim()}>Add</button>
         </div>
-      </div></div>
+      </div></div>}
       <div className="panel"><h3>All coaches <span className="pill">{d.coaches.length}</span></h3>
         {d.coaches.map((c) => (
           <div className="req" key={c.id}><Avatar name={c.name} path={c.photo_path} />
             <div className="body"><b>{c.name}</b> <span className="muted">· {c.email}</span>
-              <div className="muted" style={{ fontSize: 13 }}>{count(c.id)} player{count(c.id) === 1 ? '' : 's'} · {c.user_id ? 'Signed up' : 'Not signed up yet'}</div>
+              <div className="muted" style={{ fontSize: 13 }}>{count(c.id)} player{count(c.id) === 1 ? '' : 's'} · {c.user_id ? 'Signed up' : 'Not signed up yet'}
+                {wide && <button className="linkbtn" style={{ marginLeft: 8 }} onClick={() => setRemoving(c)}>Remove</button>}</div>
               <CoachPlan coachId={c.id} /></div></div>
         ))}
         {!d.coaches.length && <p className="empty">No coaches yet.</p>}
       </div>
-      {invite && <InviteSheet name={invite.name} email={invite.email} title={`${first(invite.name)} added as a coach`} text={coachInviteText(invite.name, invite.email, 'the Bandeja desk')} onClose={() => setInvite(null)} />}
+      {invite && <InviteSheet name={invite.name} email={invite.email} title={`${first(invite.name) || 'Coach'} added as a coach`} text={coachInviteText(invite.name || 'there', invite.email, d.providers[0]?.name || 'the desk')} onClose={() => setInvite(null)} />}
+      {removing && <RemoveCoachSheet c={removing} onClose={() => setRemoving(null)} />}
     </div>
+  );
+}
+
+// Removing a coach from the provider cancels their upcoming sessions on its courts and tells the players.
+function RemoveCoachSheet({ c, onClose }: { c: Coach; onClose: () => void }) {
+  const { d, run, today } = useDesk();
+  const n = d.slots.filter((s) => s.coach_id === c.id && s.day >= today).length;
+  const [busy, setBusy] = useState(false);
+  const go = async () => { if (busy) return; setBusy(true); const ok = await run(() => supabase.rpc('remove_coach_from_provider', { p_provider: d.admin.provider_id, p_coach: c.id }), `${first(c.name)} removed`); setBusy(false); if (ok) onClose(); };
+  return (
+    <Sheet onClose={onClose} labelledBy="rc-h">
+      <SheetHead id="rc-h" eyebrow="Remove coach" title={c.name} onClose={onClose} />
+      <p className="muted" style={{ margin: 0 }}>{n ? `${n} upcoming session${n === 1 ? '' : 's'} on your courts will be cancelled and the players told.` : 'Nothing is planned on your courts.'} Their players and reviews stay with them.</p>
+      <div className="sheet-foot"><div className="r"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={go}>Remove</button></div></div>
+    </Sheet>
   );
 }
 
@@ -91,7 +116,7 @@ function CoachPlan({ coachId }: { coachId: string }) {
   const booked = ss.filter((s) => s.status === 'booked').length;
   return (
     <div style={{ marginTop: 6 }}>
-      <button type="button" className="linkbtn" aria-expanded={open} onClick={() => setOpen(!open)}>{ss.length ? `${ss.length} session${ss.length === 1 ? '' : 's'} in the next 7 days · ${booked} booked` : 'Nothing planned in the next 7 days'}{ss.length ? (open ? ' ▴' : ' ▾') : ''}</button>
+      <button type="button" className="linkbtn" aria-expanded={open} onClick={() => setOpen(!open)}>{ss.length ? `${ss.length} session${ss.length === 1 ? '' : 's'} in the next 7 days at your place${d.places.length > 1 ? 's' : ''} · ${booked} booked` : 'Nothing planned here in the next 7 days'}{ss.length ? (open ? ' ▴' : ' ▾') : ''}</button>
       {open && ss.length > 0 && <div style={{ marginTop: 4 }}>{ss.map((s) => (
         <div className="uprow" key={s.id} style={{ fontSize: 13.5 }}><b>{fmt(s.day)}</b> <span className="num">{hm(s.start_time)}</span> · {s.duration} min · {courtName(d, s.court_id) || 'No court'} <span className="muted">· {who(s)}</span></div>
       ))}</div>}
