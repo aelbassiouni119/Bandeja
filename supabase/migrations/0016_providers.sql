@@ -283,3 +283,168 @@ revoke execute on function public.add_coach_to_provider(uuid, text, text), publi
 grant execute on function public.add_coach_to_provider(uuid, text, text), public.remove_coach_from_provider(uuid, uuid),
   public.accept_provider(uuid), public.decline_provider(uuid) to authenticated;
 revoke execute on function public.guard_coach_update() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------- D. the desk shapes its places: name, hours, courts
+create or replace function public.add_place(p_provider uuid, p_name text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare pid uuid;
+begin
+  if not public.is_provider_admin(p_provider) then raise exception 'Only the desk can add places.'; end if;
+  if length(trim(coalesce(p_name, ''))) < 2 then raise exception 'Enter a name.'; end if;
+  insert into places (provider_id, name, position) values (p_provider, trim(p_name), (select coalesce(max(position), 0) + 1 from places where provider_id = p_provider)) returning id into pid;
+  return pid;
+end $$;
+create or replace function public.rename_place(p_place uuid, p_name text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_place not in (select public.my_place_ids()) then raise exception 'Not your place.'; end if;
+  if length(trim(coalesce(p_name, ''))) < 2 then raise exception 'Enter a name.'; end if;
+  update places set name = trim(p_name) where id = p_place;
+end $$;
+create or replace function public.set_place_hours(p_place uuid, p_open time, p_close time) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_place not in (select public.my_place_ids()) then raise exception 'Not your place.'; end if;
+  if p_open is null or p_close is null or p_open >= p_close then raise exception 'Opening time must be before closing time.'; end if;
+  update places set open_time = p_open, close_time = p_close where id = p_place;
+end $$;
+create or replace function public.add_court(p_place uuid, p_name text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare cid uuid;
+begin
+  if p_place not in (select public.my_place_ids()) then raise exception 'Not your place.'; end if;
+  if length(trim(coalesce(p_name, ''))) < 1 then raise exception 'Enter a name.'; end if;
+  insert into courts (place_id, name, position) values (p_place, trim(p_name), (select coalesce(max(position), 0) + 1 from courts where place_id = p_place)) returning id into cid;
+  return cid;
+end $$;
+create or replace function public.rename_court(p_court uuid, p_name text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_court not in (select public.desk_court_ids()) then raise exception 'Not your place.'; end if;
+  if length(trim(coalesce(p_name, ''))) < 1 then raise exception 'Enter a name.'; end if;
+  update courts set name = trim(p_name) where id = p_court;
+end $$;
+-- a court with upcoming sessions or rentals stays; one with past sessions is history and stays too (rename it)
+create or replace function public.remove_court(p_court uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare n int; tz text;
+begin
+  if p_court not in (select public.desk_court_ids()) then raise exception 'Not your place.'; end if;
+  select pl.timezone into tz from courts c join places pl on pl.id = c.place_id where c.id = p_court;
+  select (select count(*) from slots s where s.court_id = p_court and (s.day + s.start_time) >= (now() at time zone tz))
+       + (select count(*) from rentals r where r.court_id = p_court and (r.day + r.start_time) >= (now() at time zone tz)) into n;
+  if n > 0 then raise exception 'That court has % upcoming sessions or rentals. Move them first.', n; end if;
+  if exists (select 1 from slots where court_id = p_court) then raise exception 'That court has past sessions on it and cannot be removed. Rename it instead.'; end if;
+  delete from rentals where court_id = p_court;
+  delete from courts where id = p_court;
+end $$;
+
+-- new sessions and rentals must fit inside the place's opening hours; existing rows are never re-checked
+create or replace function public.guard_place_hours() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare o time; c time; nm text;
+begin
+  if new.court_id is null then return new; end if;
+  select p.open_time, p.close_time, p.name into o, c, nm from courts ct join places p on p.id = ct.place_id where ct.id = new.court_id;
+  if new.start_time < o or new.start_time::interval + make_interval(mins => new.duration) > c::interval then
+    raise exception '% is open % to %.', nm, to_char(o, 'HH24:MI'), to_char(c, 'HH24:MI');
+  end if;
+  return new;
+end $$;
+create trigger guard_place_hours before insert or update of day, start_time, duration, court_id on public.slots
+  for each row execute function public.guard_place_hours();
+create trigger guard_place_hours before insert or update of day, start_time, duration, court_id on public.rentals
+  for each row execute function public.guard_place_hours();
+
+-- a slot saved without a court gets one at the place of the coach's last court, else at any place the coach works at
+create or replace function public.fill_slot_court() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare pick uuid; pl uuid;
+begin
+  if new.court_id is null then
+    select c.place_id, c.id into pl, pick from coaches co join courts c on c.id = co.last_court_id where co.id = new.coach_id;
+    if pick is not null and public.court_busy(pick, new.day, new.start_time, new.duration, new.id, null) is not null then pick := null; end if;
+    if pick is null then
+      select c.id into pick from courts c
+        where ((pl is not null and c.place_id = pl)
+           or (pl is null and c.place_id in (select p.id from places p join provider_coaches pc on pc.provider_id = p.provider_id where pc.coach_id = new.coach_id and pc.status = 'active')))
+          and public.court_busy(c.id, new.day, new.start_time, new.duration, new.id, null) is null
+        order by c.position, c.name limit 1;
+    end if;
+    if pick is null then raise exception 'Every court is taken at %.', to_char(new.start_time, 'HH24:MI'); end if;
+    new.court_id := pick;
+  end if;
+  return new;
+end $$;
+
+-- confirming an off-day request: a court is given (p_court), or picked at a place (p_place), or picked by fill_slot_court
+drop function public.accept_requests(uuid[], uuid);
+create or replace function public.accept_requests(p_ids uuid[], p_court uuid default null, p_place uuid default null) returns int
+language plpgsql security definer set search_path = public as $$
+declare r booking_requests; s slots; sid uuid; n int := 0; c coaches; lost uuid; txt text; rid uuid; court uuid;
+begin
+  for rid in select id from booking_requests where id = any(p_ids) and status = 'open' loop
+    select * into r from booking_requests where id = rid;
+    if not public.is_coach(r.coach_id) then raise exception 'Not allowed.'; end if;
+    select * into c from coaches where id = r.coach_id;
+    if r.slot_id is not null then
+      select * into s from slots where id = r.slot_id for update;
+      if s.status <> 'open' then raise exception 'That time was already given to someone else.'; end if;
+    end if;
+    select * into r from booking_requests where id = rid and status = 'open' for update;
+    if r.id is null then raise exception 'That request is no longer open.'; end if;
+    if r.slot_id is not null then
+      update slots set status = 'booked', booked_by = r.player_id, guests = r.guests, request_id = r.id where id = s.id;
+      sid := s.id;
+    else
+      if not exists (select 1 from work_days w where w.coach_id = r.coach_id and w.day = r.day)
+         and (select count(*) from booking_requests x where x.coach_id = r.coach_id and x.day = r.day and x.status = 'open') < c.off_day_min then
+        raise exception '% needs % requests before you can accept. Add it as a work day to accept anyway.', to_char(r.day, 'Dy DD Mon'), c.off_day_min;
+      end if;
+      sid := null;
+      court := p_court;
+      if court is null and p_place is not null then
+        select ct.id into court from courts ct where ct.place_id = p_place
+          and public.court_busy(ct.id, r.day, r.start_time, c.slot_len, null, null) is null order by ct.position, ct.name limit 1;
+        if court is null then raise exception 'Every court at % is taken at %.', (select name from places where id = p_place), to_char(r.start_time, 'HH24:MI'); end if;
+      end if;
+      insert into slots (coach_id, day, start_time, duration, kind, status, booked_by, guests, request_id, court_id)
+        values (r.coach_id, r.day, r.start_time, c.slot_len, 'private', 'booked', r.player_id, r.guests, r.id, court)
+        on conflict (coach_id, day, start_time) do nothing
+        returning id into sid;
+      if sid is null then raise exception 'There is already a slot on % at %. Move or remove it first.', r.day, r.start_time; end if;
+      insert into work_days (coach_id, day) values (r.coach_id, r.day) on conflict do nothing;
+    end if;
+    insert into slot_party (slot_id, player_id, coach_id, status)
+      select sid, rp.player_id, r.coach_id, rp.status from request_party rp where rp.request_id = r.id;
+    update booking_requests set status = 'accepted' where id = r.id;
+    txt := 'Confirmed: ' || public.when_text(r.day, r.start_time) || ' with ' || split_part(c.name, ' ', 1) || '.';
+    perform public.notify(r.coach_id, public.request_people(r.id), case when r.kind = 'group' then 'group_confirmed' else 'confirmed' end, txt, 'slot', sid);
+    if r.slot_id is not null then
+      for lost in select id from booking_requests where slot_id = r.slot_id and status = 'open' and id <> r.id for update loop
+        update booking_requests set status = 'declined', decline_reason = 'filled' where id = lost and status = 'open';
+        perform public.notify(r.coach_id, array(select x from unnest(public.request_everyone(lost)) x where x <> all (public.request_people(r.id))), 'filled',
+          public.when_text(r.day, r.start_time) || ' went to someone else. Pick another time.', 'request', lost);
+      end loop;
+    end if;
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- ---------------------------------------------------------------- D. grants, realtime, ticks
+revoke execute on function public.add_place(uuid, text), public.rename_place(uuid, text), public.set_place_hours(uuid, time, time),
+  public.add_court(uuid, text), public.rename_court(uuid, text), public.remove_court(uuid), public.accept_requests(uuid[], uuid, uuid) from public, anon;
+grant execute on function public.add_place(uuid, text), public.rename_place(uuid, text), public.set_place_hours(uuid, time, time),
+  public.add_court(uuid, text), public.rename_court(uuid, text), public.remove_court(uuid), public.accept_requests(uuid[], uuid, uuid) to authenticated;
+revoke execute on function public.guard_place_hours() from public, anon, authenticated;
+do $$
+declare t text;
+begin
+  foreach t in array array['providers','places','provider_coaches','courts'] loop
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;
+create trigger tick_provider_coaches after insert or update or delete on public.provider_coaches for each row execute function public.tick_coach();

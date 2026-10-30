@@ -140,3 +140,44 @@ select public.decline_provider(:'prov_b');
 select '4 anna declined' t, count(*) from provider_coaches where coach_id = :'ca';         -- 1
 select public.accept_provider(:'prov_b');                                                  -- ERROR: No invitation from that provider.
 reset role;
+-- ---------------------------------------------------------------- 5. places, courts, hours, and where confirmed requests land
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d2';
+select public.add_place(:'prov_b', 'Altstetten') as place_b3 \gset
+select public.add_court(:'place_b3', 'Alt 1') as alt1 \gset
+select public.rename_court(:'alt1', 'Altstetten 1');
+select '5 court renamed' t, name from courts where id = :'alt1';                          -- Altstetten 1
+select public.set_place_hours(:'place_b2', '08:00', '22:00');
+select public.set_place_hours(:'place_b2', '22:00', '08:00');                             -- ERROR: Opening time must be before closing time.
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d3';
+select public.add_place(:'prov_b', 'Nope');                                               -- ERROR: Only the desk can add places.
+select public.add_court(:'place_b1', 'Nope');                                             -- ERROR: Not your place.
+select public.rename_place(:'place_b2', 'JPadel Oerlikon');
+select '5 place admin renamed own place' t, name from places where id = :'place_b2';     -- JPadel Oerlikon
+reset role;
+-- hours: Oerlikon is 08:00–22:00 now; the 19:00 session and 20:00 rental from earlier survive; new ones are checked
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'cb',current_date+5,'07:30',60,'open',:'co1');   -- ERROR: JPadel Oerlikon is open 08:00 to 22:00.
+insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'cb',current_date+5,'21:00',90,'open',:'co1');   -- ERROR: JPadel Oerlikon is open 08:00 to 22:00.
+insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'cb',current_date+5,'21:00',60,'open',:'co1');
+reset role;
+select '5 old out-of-hours rows kept' t, count(*) from rentals where court_id = :'co1';   -- 1 (the 20:00 rental; the 19:00 session is inside the hours anyway)
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d3';
+insert into rentals (court_id,day,start_time,duration,name) values (:'co1',current_date+6,'21:30',60,'Late');   -- ERROR: JPadel Oerlikon is open 08:00 to 22:00.
+select public.remove_court(:'co1');                                                       -- ERROR: That court has 3 upcoming sessions or rentals. Move them first.
+select public.remove_court((select id from courts where name = 'Oerlikon 2'));
+select '5 empty court removed' t, count(*) from courts where name = 'Oerlikon 2';         -- 0
+reset role;
+-- an off-day request confirmed with p_place lands on a free court of that place
+reset request.jwt.claim.sub;
+insert into players (coach_id,name,email) values (:'cb','Rolf','rolf@x.ch') returning id as rolf \gset
+insert into auth.users (id,email,email_confirmed_at) values ('00000000-0000-0000-0000-0000000000a2','rolf@x.ch',now());
+update players set user_id = '00000000-0000-0000-0000-0000000000a2' where id = :'rolf';
+update coaches set off_day_min = 1 where id = :'cb';
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+select public.request_session(:'cb', current_date+8, '11:00') as rq \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select public.accept_requests(array[:'rq'::uuid], null, :'place_b3');
+select '5 confirmed on the chosen place' t, c.place_id = :'place_b3' as ok from slots s join courts c on c.id = s.court_id where s.request_id = :'rq';
+reset role;

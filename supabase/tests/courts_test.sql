@@ -59,7 +59,7 @@ reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 select '6 lena sees courts' t, count(*) from courts;                                                          -- 5
 select '6 lena sees rentals' t, count(*) from rentals;                                                        -- 0
-select '6 anon cannot accept' t, has_function_privilege('anon', 'public.accept_requests(uuid[], uuid)', 'execute') as ok;  -- false
+select '6 anon cannot accept' t, has_function_privilege('anon', 'public.accept_requests(uuid[], uuid, uuid)', 'execute') as ok;  -- false
 reset role;
 -- 7. everyone signed in sees busy times, nobody sees names
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
