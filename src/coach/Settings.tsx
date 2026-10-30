@@ -2,10 +2,9 @@ import { useState } from 'react';
 import { supabase, uploadPhoto } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Coach, OptKind, Skill } from '../lib/types';
-import { errMsg, first } from '../lib/util';
+import { errMsg } from '../lib/util';
 import { Appearance, PhotoPick, Pick, Stepper } from '../ui/kit';
 import { AccountPanel } from '../ui/Account';
-import { InviteSheet, coachInviteText } from './Players';
 
 export function CoachSettings() {
   const { d, run, toast } = useApp();
@@ -40,39 +39,8 @@ export function CoachSettings() {
       <OptionsEditor />
       <TestEditor />
       <AccountPanel />
-      <CoachesPanel />
       <Appearance />
     </div>
-  );
-}
-
-// Other coaches this coach brought in. Each one gets a separate workspace.
-function CoachesPanel() {
-  const { d, run } = useApp();
-  const [name, setName] = useState(''); const [email, setEmail] = useState('');
-  const [invite, setInvite] = useState<{ name: string; email: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const add = async () => {
-    const n = name.trim(), em = email.trim().toLowerCase();
-    if (busy || !n || !em) return;
-    setBusy(true);
-    if (await run(() => supabase.rpc('invite_coach', { p_email: em, p_name: n }), `${first(n) || 'Coach'} added`)) { setInvite({ name: n, email: em }); setName(''); setEmail(''); }
-    setBusy(false);
-  };
-  return (
-    <div className="panel"><h3>Coaches</h3><div className="tp">
-      <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>Invite another coach. They get their own separate calendar and players. One email is either a coach or a player.</p>
-      {d.invitedCoaches.length > 0 && <div>{d.invitedCoaches.map((c) => (
-        <div className="optrow" key={c.id}><div className="grow"><b>{c.name}</b> <span className="muted">· {c.email}</span></div>
-          <span className={'pill' + (c.user_id ? '' : ' open')}>{c.user_id ? 'Signed up' : 'Not signed up yet'}</span></div>
-      ))}</div>}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <input type="text" style={{ flex: '1 1 160px', width: 'auto' }} placeholder="Name" aria-label="Coach name" value={name} onChange={(e) => setName(e.target.value)} />
-        <input type="email" style={{ flex: '1 1 200px', width: 'auto' }} placeholder="name@example.com" aria-label="Coach email" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
-        <button className="btn" onClick={add} disabled={busy || !name.trim() || !email.trim()}>Invite</button>
-      </div>
-      {invite && <InviteSheet name={invite.name} email={invite.email} title={`${first(invite.name)} added as a coach`} text={coachInviteText(invite.name, invite.email, first(d.coach.name))} onClose={() => setInvite(null)} />}
-    </div></div>
   );
 }
 

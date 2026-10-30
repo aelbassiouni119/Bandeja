@@ -1,5 +1,5 @@
 // Read-only helpers that combine the loaded rows.
-import type { Data, Slot, Request, PartyStatus } from './types';
+import type { Court, Data, PartyStatus, Place, Request, Slot } from './types';
 import { addDays, first, hm, weekOf } from './util';
 
 export const nameOf = (d: Data, pid: string | null) => {
@@ -8,6 +8,8 @@ export const nameOf = (d: Data, pid: string | null) => {
 };
 export const photoOf = (d: Data, pid: string) => d.players.find((p) => p.id === pid)?.photo_path ?? d.cards.find((c) => c.id === pid)?.photo_path ?? null;
 export const courtName = (d: { courts: { id: string; name: string }[] }, id: string | null) => (id ? d.courts.find((c) => c.id === id)?.name : undefined);
+export const courtsAt = (d: { courts: Court[] }, placeId: string | null) => (placeId ? d.courts.filter((c) => c.place_id === placeId) : d.courts);
+export const placeOfCourt = (d: { courts: Court[]; places: Place[] }, courtId: string | null) => { const c = d.courts.find((x) => x.id === courtId); return c ? d.places.find((p) => p.id === c.place_id) : undefined; };
 export const groupName = (d: Data, gid: string | null) => (gid ? d.groups.find((g) => g.id === gid)?.name : undefined);
 export const groupsOf = (d: Data, pid: string) => d.groups.filter((g) => d.members.some((m) => m.group_id === g.id && m.player_id === pid));
 export const membersOf = (d: Data, gid: string) => d.members.filter((m) => m.group_id === gid).map((m) => m.player_id);
@@ -142,4 +144,4 @@ const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 export const courtFree = (d: Data, courtId: string, day: string, time: string, len: number) =>
   !d.busy.some((b) => b.court_id === courtId && b.day === day && mins(b.start_time) < mins(time) + len && mins(time) < mins(b.start_time) + b.duration);
 // is any court free at this time?
-export const anyCourtFree = (d: Data, day: string, time: string, len: number) => d.courts.some((c) => courtFree(d, c.id, day, time, c ? len : len));
+export const anyCourtFree = (d: Data, day: string, time: string, len: number, placeId?: string | null) => courtsAt(d, placeId ?? null).some((c) => courtFree(d, c.id, day, time, len));

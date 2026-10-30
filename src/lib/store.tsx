@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { supabase } from './supabase';
-import type { Data, DeskData, Coach, InvitedCoach, Player, Slot, TestDraft, View } from './types';
+import type { Data, DeskData, Coach, Place, Player, Provider, ProviderCoach, Slot, TestDraft, View } from './types';
 import { addDays, errMsg, nowKeyIn, todayIn } from './util';
 
 type AnyData = Data | DeskData;
@@ -9,6 +9,9 @@ type Ctx = {
   today: string;
   nowKey: string;
   reload: () => Promise<void>;
+  /** the place new things go to (coach) or the place being looked at (desk); remembered per device */
+  place: Place | null;
+  setPlace: (id: string) => void;
   toast: (msg: string) => void;
   /** run a write, toast the error if it fails, reload on success */
   run: (fn: () => PromiseLike<{ error: unknown } | unknown>, ok?: string) => Promise<boolean>;
@@ -31,6 +34,8 @@ async function must<T>(p: PromiseLike<{ data: unknown; error: unknown }>): Promi
 async function maybe<T>(p: PromiseLike<{ data: unknown; error: unknown }>, fallback: T): Promise<T> {
   try { const { data, error } = await p; return error ? fallback : ((data ?? fallback) as T); } catch { return fallback; }
 }
+
+const PLACE_KEY = 'bandeja-place';
 
 export type LoadResult = { kind: 'ok'; data: AnyData } | { kind: 'none' };
 
@@ -63,7 +68,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
   const cid = coach.id, today = todayIn(coach.timezone || 'Europe/Zurich'), since = addDays(today, -28);
   const q = <T,>(table: string, cols = '*') => must<T[]>(supabase.from(table).select(cols).eq('coach_id', cid));
   const [players, cards, history, groups, members, skills, options, workDays, releases, slots, slotParty, requests, reqParty,
-    reviews, reviewPrivate, assessments, asks, counts, notifications, invitedCoaches, courts, moves, busy, drafts] = await Promise.all([
+    reviews, reviewPrivate, assessments, asks, counts, notifications, providers, places, links, courts, moves, busy, drafts] = await Promise.all([
     role === 'coach' ? q<Player>('players') : Promise.resolve([me!]),
     q<Data['cards'][number]>('player_cards'),
     q<Data['history'][number]>('level_history'),
@@ -83,8 +88,10 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
     q<Data['asks'][number]>('asks'),
     must<{ day: string; n: number }[]>(supabase.rpc('day_request_counts', { p_from: today, p_to: addDays(today, 21) })),
     role === 'player' ? must<Data['notifications']>(supabase.from('notifications').select('*').eq('player_id', me!.id).order('created_at', { ascending: false }).limit(50)) : Promise.resolve([]),
-    role === 'coach' ? must<InvitedCoach[]>(supabase.from('invited_coaches').select('*').eq('invited_by', cid).order('created_at')) : Promise.resolve([] as InvitedCoach[]),
-    maybe<Data['courts']>(supabase.from('courts').select('id,name').order('name'), []),
+    maybe<Provider[]>(supabase.from('providers').select('id,name').order('name'), []),
+    maybe<Place[]>(supabase.from('places').select('*').order('position').order('name'), []),
+    role === 'coach' ? maybe<ProviderCoach[]>(supabase.from('provider_coaches').select('provider_id,coach_id,status').eq('coach_id', cid), []) : Promise.resolve([] as ProviderCoach[]),
+    maybe<Data['courts']>(supabase.from('courts').select('id,name,place_id,position').order('position').order('name'), []),
     role === 'coach' ? maybe<Data['moves']>(supabase.from('moves').select('*').eq('coach_id', cid).eq('status', 'open'), []) : Promise.resolve([] as Data['moves']),
     maybe<Data['busy']>(supabase.from('court_busy_times').select('*').gte('day', today).lte('day', addDays(today, 42)), []),
     role === 'coach' ? maybe<TestDraft[]>(supabase.from('test_drafts').select('*').eq('coach_id', cid), []) : Promise.resolve([] as TestDraft[]),
@@ -99,7 +106,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
       workDays: workDays.map((w) => w.day), releases, slots, slotParty, requests, reqParty, reviews, reviewPrivate,
       assessments: assessments.map((a) => ({ ...a, level: num(a.level) })), asks,
       dayCounts: Object.fromEntries(counts.map((c) => [c.day, c.n])),
-      notifications, invitedCoaches, courts, moves, busy, drafts,
+      notifications, providers, places, links, courts, moves, busy, drafts,
     },
   };
 }
@@ -107,19 +114,21 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
 async function loadDesk(uid: string, views: View[]): Promise<DeskData> {
   // one week back, nine weeks ahead; the desk looks at days, not history
   const today = todayIn('Europe/Zurich'), from = addDays(today, -7), to = addDays(today, 63);
-  const [user, coaches, players, courts, slots, rentals, moves] = await Promise.all([
+  const [user, admins, providers, places, coaches, players, courts, slots, rentals, moves] = await Promise.all([
     supabase.auth.getUser().then((r) => r.data.user),
+    must<{ provider_id: string; place_id: string | null }[]>(supabase.from('venue_admins').select('provider_id,place_id').eq('user_id', uid)),
+    must<Provider[]>(supabase.from('providers').select('id,name').order('name')),
+    must<Place[]>(supabase.from('places').select('*').order('position').order('name')),
     must<Coach[]>(supabase.from('coaches').select('*').order('created_at')),
     must<Player[]>(supabase.from('players').select('*').order('name')),
-    must<DeskData['courts']>(supabase.from('courts').select('id,name').order('name')),
+    must<DeskData['courts']>(supabase.from('courts').select('id,name,place_id,position').order('position').order('name')),
     must<Slot[]>(supabase.from('slots').select('*').gte('day', from).lte('day', to)),
     must<DeskData['rentals']>(supabase.from('rentals').select('*').gte('day', from).lte('day', to)),
     must<DeskData['moves']>(supabase.from('moves').select('*').order('created_at', { ascending: false }).limit(100)),
   ]);
   const ids = slots.map((s) => s.id);
   const slotParty = ids.length ? must<DeskData['slotParty']>(supabase.from('slot_party').select('*').in('slot_id', ids)) : Promise.resolve([] as DeskData['slotParty']);
-  void uid;
-  return { role: 'desk', views, me: { name: 'Desk', email: user?.email || '' }, coaches: coaches.map((c) => ({ ...c, band_step: Number(c.band_step) })),
+  return { role: 'desk', views, me: { name: 'Desk', email: user?.email || '' }, admin: admins[0] || { provider_id: '', place_id: null }, providers, places, coaches: coaches.map((c) => ({ ...c, band_step: Number(c.band_step) })),
     players: players.map((p) => ({ ...p, level: Number(p.level) })), courts, slots, slotParty: await slotParty, rentals, moves };
 }
 
@@ -132,6 +141,10 @@ export function DataProvider({ initial, uid, view, setView, children }: { initia
   useEffect(() => { const t = window.setInterval(() => setClock((c) => c + 1), 60_000); return () => clearInterval(t); }, []);
   const today = useMemo(() => todayIn(tz), [tz, clock]);
   const nowKey = useMemo(() => nowKeyIn(tz), [tz, clock]);
+  // the selected place: remembered per device; falls back to the first place I may see
+  const [placeId, setPlaceId] = useState<string | null>(() => { try { return localStorage.getItem(PLACE_KEY); } catch { return null; } });
+  const place = useMemo(() => d.places.find((p) => p.id === placeId) || d.places[0] || null, [d.places, placeId]);
+  const setPlace = useCallback((id: string) => { setPlaceId(id); try { localStorage.setItem(PLACE_KEY, id); } catch { /* ignore */ } }, []);
 
   const toast = useCallback((m: string) => {
     setMsg(m); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setMsg(null), 2800);
@@ -159,7 +172,7 @@ export function DataProvider({ initial, uid, view, setView, children }: { initia
   }, [reload, uid]);
 
   return (
-    <DataCtx.Provider value={{ d, today, nowKey, reload, toast, run, setView }}>
+    <DataCtx.Provider value={{ d, today, nowKey, reload, toast, run, setView, place, setPlace }}>
       {children}
       {msg && <div className="toast" role="status">{msg}</div>}
     </DataCtx.Provider>

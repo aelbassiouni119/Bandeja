@@ -3,7 +3,7 @@
 export type Coach = {
   id: string; user_id: string | null; email: string; name: string; photo_path: string | null; timezone: string;
   slot_len: number; priority_hours: number; off_day_min: number; cutoff_days: number;
-  max_day: number; max_week: number; wa_template: string; bands: number[]; band_step: number; invited_by: string | null; last_court_id: string | null;
+  max_day: number; max_week: number; wa_template: string; bands: number[]; band_step: number; last_court_id: string | null;
 };
 export type Notif = { slots: boolean; reminders: boolean; reviews: boolean; invites: boolean };
 export type Player = {
@@ -54,11 +54,12 @@ export type Ask = { id: string; player_id: string; text: string; status: 'open' 
 export type TestDraft = { coach_id: string; player_id: string; scores: Record<string, number>; fed: Record<string, number>; pressure: Record<string, number>; updated_at: string };
 
 export type View = 'coach' | 'player' | 'desk';
-export type Court = { id: string; name: string };
+export type Provider = { id: string; name: string };
+export type Place = { id: string; provider_id: string; name: string; timezone: string; open_time: string; close_time: string; position: number };
+export type ProviderCoach = { provider_id: string; coach_id: string; status: 'invited' | 'active' };
+export type Court = { id: string; name: string; place_id: string; position: number };
 export type Busy = { court_id: string; day: string; start_time: string; duration: number; kind: 'session' | 'rental' };
 export type Rental = { id: string; court_id: string; day: string; start_time: string; duration: number; name: string; phone: string | null; paid: boolean; note: string | null; created_at: string };
-
-export type InvitedCoach = { id: string; name: string; email: string; user_id: string | null; invited_by: string; created_at: string };
 
 export type Data = {
   role: 'coach' | 'player';
@@ -67,7 +68,9 @@ export type Data = {
   me: Player | null;          // the signed-in player (player role only)
   players: Player[];          // coach: all players; player: just themselves
   cards: Card[];              // names + photos the user may see
-  invitedCoaches: InvitedCoach[]; // coach: coaches this coach invited
+  providers: Provider[];      // providers I may see (coach: mine incl. invitations; player: my coach's)
+  places: Place[];            // their places, ordered by position then name
+  links: ProviderCoach[];     // coach: my provider links (status invited = pending invitation); player: []
   courts: Court[];
   moves: Move[];             // coach: open move proposals from the desk
   busy: Busy[];              // taken times per court, no names (court_busy_times view)
@@ -96,6 +99,9 @@ export type DeskData = {
   role: 'desk';
   views: View[];
   me: { name: string; email: string };
+  admin: { provider_id: string; place_id: string | null };   // my admin row: tied to one place or the whole provider
+  providers: Provider[];
+  places: Place[];            // the places I administer
   coaches: Coach[];
   players: Player[];
   courts: Court[];

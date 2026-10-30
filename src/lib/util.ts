@@ -40,6 +40,12 @@ export const weekOf = (date: string): [string, string] => {
 };
 export const hm = (t: string) => t.slice(0, 5);
 export const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+// start times inside a place's opening hours, for a session of `len` minutes
+export const timesFor = (p: { open_time: string; close_time: string } | null, len = 60) =>
+  p ? TIMES.filter((t) => t >= p.open_time.slice(0, 5) && toMin(t) + len <= toMin(p.close_time.slice(0, 5))) : TIMES;
+// whole hours a timetable should draw, [first, last)
+export const hoursOf = (p: { open_time: string; close_time: string } | null): [number, number] =>
+  p ? [Math.floor(toMin(p.open_time) / 60), Math.ceil(toMin(p.close_time) / 60)] : [6, 23];
 
 // ---------- names, numbers ----------
 export const initials = (n: string) => n.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();

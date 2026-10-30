@@ -64,7 +64,7 @@ function CoachesPage() {
         {d.coaches.map((c) => (
           <div className="req" key={c.id}><Avatar name={c.name} path={c.photo_path} />
             <div className="body"><b>{c.name}</b> <span className="muted">· {c.email}</span>
-              <div className="muted" style={{ fontSize: 13 }}>{count(c.id)} player{count(c.id) === 1 ? '' : 's'} · {c.user_id ? 'Signed up' : 'Not signed up yet'}{c.invited_by ? ` · invited by ${first(d.coaches.find((x) => x.id === c.invited_by)?.name || 'a coach')}` : ''}</div>
+              <div className="muted" style={{ fontSize: 13 }}>{count(c.id)} player{count(c.id) === 1 ? '' : 's'} · {c.user_id ? 'Signed up' : 'Not signed up yet'}</div>
               <CoachPlan coachId={c.id} /></div></div>
         ))}
         {!d.coaches.length && <p className="empty">No coaches yet.</p>}
