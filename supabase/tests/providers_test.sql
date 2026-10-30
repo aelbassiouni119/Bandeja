@@ -86,3 +86,57 @@ set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-000
 select '3 desk B sees both places sessions' t, count(*) from slots;                            -- 2
 select '3 desk B sees the Oerlikon move' t, count(*) from moves;                               -- 1
 reset role;
+-- ---------------------------------------------------------------- 4. the desk adds coaches; a coach at two providers; removal cancels only here
+insert into auth.users (id,email,email_confirmed_at) values ('00000000-0000-0000-0000-00000000000c','carla@x.ch',now());
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.add_coach_to_provider(:'prov_a', 'Carla@X.ch ', 'Carla C') as cc \gset
+select '4 new coach linked active to A' t, status from provider_coaches where coach_id = :'cc' and provider_id = :'prov_a';   -- active
+select '4 new coach has account linked' t, user_id is not null as ok from coaches where id = :'cc';
+select public.add_coach_to_provider(:'prov_a', 'carla@x.ch');                          -- ERROR: That coach is already here.
+select public.add_coach_to_provider(:'prov_a', 'lena@x.ch', 'Lena');                   -- ERROR: That email belongs to a player. One email is either a coach or a player.
+select public.add_coach_to_provider(:'prov_a', 'deska@x.ch', 'Desk');                  -- ERROR: That email belongs to the desk.
+select public.add_coach_to_provider(:'prov_a', 'new@x.ch');                            -- ERROR: Enter their name.
+select public.add_coach_to_provider(:'prov_b', 'x@x.ch', 'X Y');                       -- ERROR: Only the desk can add coaches.
+-- Bruno (coach at B) is added by A: invited, not active
+select public.add_coach_to_provider(:'prov_a', 'bruno@x.ch') as cb2 \gset
+select '4 existing coach is invited' t, status from provider_coaches where coach_id = :'cb' and provider_id = :'prov_a';   -- invited
+select '4 desk A sees bruno by name while invited' t, count(*) from coaches where id = :'cb';     -- 1
+select '4 but none of his players yet' t, count(*) from players where coach_id = :'cb';   -- 0
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d3';
+select public.add_coach_to_provider(:'prov_b', 'y@x.ch', 'Y Z');                       -- ERROR: Only the desk can add coaches.
+reset role;
+-- Bruno sees the invitation and accepts
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select '4 bruno sees the invitation' t, string_agg(p.name, ',') from provider_coaches pc join providers p on p.id = pc.provider_id where pc.status = 'invited';   -- Bandeja
+select public.accept_provider(:'prov_a');
+select '4 bruno active at both' t, count(*) from provider_coaches where coach_id = :'cb' and status = 'active';   -- 2
+select '4 bruno sees A courts now' t, count(*) from courts where place_id = :'place_a1';   -- 5
+-- same time at A and B is refused (coach-wide rule)
+insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'cb',current_date+3,'19:00',60,'open',:'ca1');   -- ERROR: You already have a session then.
+insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'cb',current_date+3,'10:00',60,'open',:'ca1');
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select '4 desk A sees bruno now' t, count(*) from coaches where id = :'cb';             -- 1
+select '4 desk A sees only bruno A sessions' t, count(*) from slots where coach_id = :'cb';   -- 1
+reset role;
+-- removal from A: only the A session goes, with a notice path; B sessions stay
+insert into players (coach_id,name,email) values (:'cb','Pia','pia@x.ch') returning id as pia \gset
+update slots set status = 'booked', booked_by = :'pia' where coach_id = :'cb' and court_id = :'ca1';
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select '4 remove cancels one session' t, public.remove_coach_from_provider(:'prov_a', :'cb');   -- 1
+reset role;
+select '4 pia was told' t, count(*) from notifications where player_id = :'pia' and kind = 'cancelled';   -- 1
+select '4 bruno B sessions intact' t, count(*) from slots where coach_id = :'cb';          -- 2
+select '4 bruno link to A gone' t, count(*) from provider_coaches where coach_id = :'cb';   -- 1
+select '4 referrals gone' t, count(*) from pg_proc where proname in ('invite_coach') ;      -- 0
+select '4 invited_by gone' t, count(*) from information_schema.columns where table_name = 'coaches' and column_name = 'invited_by';   -- 0
+-- a coach declines
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d2';
+select public.add_coach_to_provider(:'prov_b', 'anna@x.ch');
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.decline_provider(:'prov_b');
+select '4 anna declined' t, count(*) from provider_coaches where coach_id = :'ca';         -- 1
+select public.accept_provider(:'prov_b');                                                  -- ERROR: No invitation from that provider.
+reset role;

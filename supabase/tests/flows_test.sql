@@ -341,18 +341,18 @@ set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-000
 select '3b lena sees moves' t, count(*) from moves;   -- 0
 reset role;
 
--- 3c. invite_coach and one role per email
+-- 3c. the desk adds coaches (add_coach_to_provider) and one role per email
+select id as prov from providers limit 1 \gset
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
-select public.invite_coach('carla@x.ch', 'Carla C') as cc \gset
-select '3c desk invite no referrer' t, invited_by is null as ok, email from coaches where id = :'cc';   -- t | carla@x.ch
-select public.invite_coach('lena@x.ch', 'Lena');     -- ERROR: That email belongs to a player.
-select public.invite_coach('desk@x.ch', 'Desk');     -- ERROR: That email belongs to the desk.
-select public.invite_coach('bea@x.ch', 'Bea');       -- ERROR: That email is already a coach.
-select public.invite_coach('nope', 'Nope N');        -- ERROR: Enter a valid email.
+select public.add_coach_to_provider(:'prov', 'carla@x.ch', 'Carla C') as cc \gset
+select '3c desk added carla' t, status, email from provider_coaches pc join coaches c on c.id = pc.coach_id where c.id = :'cc';   -- active | carla@x.ch
+select public.add_coach_to_provider(:'prov', 'lena@x.ch', 'Lena');     -- ERROR: That email belongs to a player.
+select public.add_coach_to_provider(:'prov', 'desk@x.ch', 'Desk');     -- ERROR: That email belongs to the desk.
+select public.add_coach_to_provider(:'prov', 'bea@x.ch', 'Bea');       -- ERROR: That coach is already here.
+select public.add_coach_to_provider(:'prov', 'nope', 'Nope N');        -- ERROR: Enter a valid email.
+select public.add_coach_to_provider(:'prov', 'dani@x.ch', 'Dani D') as cd \gset
 reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
-select public.invite_coach('dani@x.ch', 'Dani D') as cd \gset
-select '3c hassan invite referrer' t, invited_by = :'ch' as ok from invited_coaches where id = :'cd';   -- t
 insert into players (coach_id,name,email) values (:'ch','Bea again','bea@x.ch');     -- ERROR: That email belongs to a coach.
 insert into players (coach_id,name,email) values (:'ch','Carla P','carla@x.ch');     -- ERROR: That email belongs to a coach.
 update players set email = 'dani@x.ch' where id = :'marco';                          -- ERROR: That email belongs to a coach.
@@ -361,7 +361,7 @@ select '3c desk as player' t, count(*) from players where email = 'desk@x.ch';  
 delete from players where email = 'desk@x.ch';
 reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
-select public.invite_coach('x@x.ch', 'X Y');   -- ERROR: Only a coach can invite coaches.
+select public.add_coach_to_provider(:'prov', 'x@x.ch', 'X Y');   -- ERROR: Only the desk can add coaches.
 reset role;
 
 -- ================================================================ 4. overlaps and edge cases
@@ -434,7 +434,7 @@ reset role;
 -- 4j. nothing granted to anon
 select '4j anon' t, has_table_privilege('anon', 'public.rentals', 'select') rentals, has_table_privilege('anon', 'public.moves', 'select') moves,
   has_function_privilege('anon', 'public.propose_move(uuid, date, time, uuid, text)', 'execute') propose,
-  has_function_privilege('anon', 'public.invite_coach(text, text)', 'execute') invite;   -- f | f | f | f
+  has_function_privilege('anon', 'public.add_coach_to_provider(uuid, text, text)', 'execute') invite;   -- f | f | f | f
 select '4j internal fns hidden' t, has_function_privilege('authenticated', 'public.request_seats_taken(uuid)', 'execute') seats,
   has_function_privilege('authenticated', 'public.court_busy(uuid, date, time, int, uuid, uuid)', 'execute') busy,
   has_function_privilege('authenticated', 'public.add_venue_admin(text, text, text)', 'execute') add_admin;   -- f | f | f

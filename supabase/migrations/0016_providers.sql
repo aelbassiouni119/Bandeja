@@ -80,10 +80,11 @@ language sql stable security definer set search_path = public as $$
     select provider_id from provider_coaches where status = 'active'
       and (coach_id in (select public.my_coach_ids()) or coach_id in (select public.my_coaches_as_player())))
 $$;
--- what the desk may read, by coach / court / slot
+-- what the desk may read, by coach / court / slot. Only active coaches: an invited coach's players and
+-- requests stay private until they accept (their name is visible through the coaches policy, see part B).
 create or replace function public.desk_coach_ids() returns setof uuid
 language sql stable security definer set search_path = public as $$
-  select coach_id from provider_coaches where provider_id in (select public.my_provider_ids())
+  select coach_id from provider_coaches where status = 'active' and provider_id in (select public.my_provider_ids())
 $$;
 create or replace function public.desk_court_ids() returns setof uuid
 language sql stable security definer set search_path = public as $$
@@ -165,7 +166,7 @@ drop policy work_days_desk_read     on public.work_days;
 drop policy rentals_desk            on public.rentals;
 drop policy moves_desk_read         on public.moves;
 drop policy venue_admins_read       on public.venue_admins;
-create policy coaches_desk_read       on public.coaches          for select to authenticated using (id in (select public.desk_coach_ids()));
+create policy coaches_desk_read       on public.coaches          for select to authenticated using (id in (select coach_id from public.provider_coaches where provider_id in (select public.my_provider_ids())));   -- invited ones too, by name
 create policy players_desk_read       on public.players          for select to authenticated using (coach_id in (select public.desk_coach_ids()));
 create policy slots_desk_read         on public.slots            for select to authenticated using (court_id in (select public.desk_court_ids()));
 create policy slot_party_desk_read    on public.slot_party       for select to authenticated using (slot_id in (select public.desk_slot_ids()));
@@ -207,3 +208,78 @@ begin
   if not public.is_venue_admin() then raise exception 'Only the desk can cancel a move.'; end if;
   update moves set status = 'cancelled', answered_at = now() where id = p_id and status = 'open' and slot_id in (select public.desk_slot_ids());
 end $$;
+
+-- ---------------------------------------------------------------- C. coaches come from the desk; referrals go
+drop view public.invited_coaches;
+drop function public.invite_coach(text, text);
+create or replace function public.guard_coach_update() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and (new.email is distinct from old.email or new.user_id is distinct from old.user_id) then
+    raise exception 'Your email cannot be changed here.';
+  end if;
+  return new;
+end $$;
+alter table public.coaches drop column invited_by;
+
+-- The desk adds a coach by email. New email: a coach account is created and linked (they sign up with that email).
+-- Existing coach: an invitation they accept in their app; nothing changes until they do.
+create or replace function public.add_coach_to_provider(p_provider uuid, p_email text, p_name text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare em text; cid uuid; uid uuid; aid uuid;
+begin
+  if not public.is_provider_admin(p_provider) then raise exception 'Only the desk can add coaches.'; end if;
+  select id into aid from venue_admins where user_id = auth.uid() and provider_id = p_provider limit 1;
+  em := lower(trim(coalesce(p_email, '')));
+  if em !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Enter a valid email.'; end if;
+  select id into cid from coaches where email = em;
+  if cid is not null then
+    if exists (select 1 from provider_coaches where provider_id = p_provider and coach_id = cid) then raise exception 'That coach is already here.'; end if;
+    insert into provider_coaches (provider_id, coach_id, status, added_by) values (p_provider, cid, 'invited', aid);
+    return cid;
+  end if;
+  if length(trim(coalesce(p_name, ''))) < 2 then raise exception 'Enter their name.'; end if;
+  if exists (select 1 from players where email = em) then
+    raise exception 'That email belongs to a player. One email is either a coach or a player.';
+  end if;
+  if exists (select 1 from venue_admins where email = em) then raise exception 'That email belongs to the desk.'; end if;
+  if exists (select 1 from coach_admins where email = em) then raise exception 'That email already helps run a coach account.'; end if;
+  select id into uid from auth.users where lower(email) = em and email_confirmed_at is not null;
+  insert into coaches (email, name, user_id) values (em, trim(p_name), uid) returning id into cid;
+  perform public.seed_coach_defaults(cid);
+  insert into provider_coaches (provider_id, coach_id, status, added_by) values (p_provider, cid, 'active', aid);
+  return cid;
+end $$;
+
+-- Removing a coach cancels their upcoming sessions on this provider's courts (on_slot_delete tells the players)
+-- and drops the link. Sessions at other providers and past sessions are untouched. Returns how many were cancelled.
+create or replace function public.remove_coach_from_provider(p_provider uuid, p_coach uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not public.is_provider_admin(p_provider) then raise exception 'Only the desk can remove coaches.'; end if;
+  delete from slots s where s.coach_id = p_coach and (s.day + s.start_time) >= public.coach_now(p_coach)
+    and s.court_id in (select c.id from courts c join places p on p.id = c.place_id where p.provider_id = p_provider);
+  get diagnostics n = row_count;
+  delete from provider_coaches where provider_id = p_provider and coach_id = p_coach;
+  return n;
+end $$;
+
+create or replace function public.accept_provider(p_provider uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update provider_coaches set status = 'active' where provider_id = p_provider and status = 'invited' and coach_id in (select public.my_coach_ids());
+  if not found then raise exception 'No invitation from that provider.'; end if;
+end $$;
+create or replace function public.decline_provider(p_provider uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  delete from provider_coaches where provider_id = p_provider and status = 'invited' and coach_id in (select public.my_coach_ids());
+  if not found then raise exception 'No invitation from that provider.'; end if;
+end $$;
+
+revoke execute on function public.add_coach_to_provider(uuid, text, text), public.remove_coach_from_provider(uuid, uuid),
+  public.accept_provider(uuid), public.decline_provider(uuid) from public, anon;
+grant execute on function public.add_coach_to_provider(uuid, text, text), public.remove_coach_from_provider(uuid, uuid),
+  public.accept_provider(uuid), public.decline_provider(uuid) to authenticated;
+revoke execute on function public.guard_coach_update() from public, anon, authenticated;

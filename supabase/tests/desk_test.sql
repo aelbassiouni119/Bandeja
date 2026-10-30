@@ -28,8 +28,8 @@ update coaches set slot_len = 60 where id = :'ca';
 select 'desk cannot edit coach' t, slot_len = 90 as ok from coaches where id = :'ca';       -- true
 update players set level = 7 where coach_id = :'ca';
 select 'desk cannot edit player' t, level = 2 as ok from players where coach_id = :'ca';    -- true
-select public.invite_coach('bruno@x.ch','Bruno') as cb \gset
-select 'desk invited bruno, no referrer' t, invited_by is null as ok from coaches where id = :'cb';  -- true
+select public.add_coach_to_provider((select id from providers limit 1), 'bruno@x.ch','Bruno') as cb \gset
+select 'desk added bruno' t, status from provider_coaches where coach_id = :'cb';   -- active
 select 'desk sees both coaches' t, count(*) from coaches;                                   -- 2
 insert into venue_admins (email) values ('x@x.ch');                                         -- ERROR (rls)
 select 'desk cannot add admins' t, count(*) from venue_admins;                              -- 1
