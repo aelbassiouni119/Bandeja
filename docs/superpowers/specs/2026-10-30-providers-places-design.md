@@ -15,7 +15,8 @@ Nothing from one provider shows up at another.
 - **Provider**: the business. Has a desk (its admins), coaches and places. In the UI it is just its
   name ("JPadel").
 - **Place**: one location of a provider with its own courts and opening hours. In the UI: "place".
-- **Desk**: the provider's admins. One desk per provider; it sees all of its places.
+- **Desk**: the provider's admins. An admin belongs to the provider and may be tied to one place:
+  then they see only that place. An admin with no place sees every place of the provider.
 
 ## What changes for people
 
@@ -26,7 +27,11 @@ Nothing from one provider shows up at another.
   same every day in this round) and its courts (add, rename, remove). A court with future sessions
   or rentals cannot be removed; the desk is told how many.
 - **Courts page**: a place picker at the top (title "Oerlikon ⌄", same control as the coach's),
-  hidden when the provider has one place. The timetable runs from the place's open to close time.
+  hidden when the admin sees one place. The timetable runs from the place's open to close time.
+- **Place-tied admins** see only their place everywhere on the desk: its courts, rentals, moves and
+  the sessions on its courts. The Places page shows only their place and they cannot add places.
+  The Coaches page lists the provider's coaches (coaches belong to the provider, not a place) but
+  "planned sessions" shows only sessions at their place.
 - **Coaches page**: "Invite a coach" becomes **Add a coach** by email. If the email is new, the
   coach creates an account with it and lands linked to this provider (same as players today). If
   the email already belongs to a coach, that coach sees "JPadel added you. Accept?" in their app
@@ -39,10 +44,12 @@ Nothing from one provider shows up at another.
 **Coach**
 - Coach referrals are gone: no "Invite another coach" in Settings, no `invited_by`.
 - With one place nothing looks different.
-- With several places (across one or more providers), the calendar heading is the place name with a
-  chevron ("Oerlikon ⌄"). Tapping it opens a sheet listing the coach's places grouped by provider,
-  each with its court count and the number of sessions there today. Picking one changes the
-  heading and the **selected place**.
+- With more than one provider, a provider control sits above the calendar ("JPadel ⌄"); tapping it
+  opens a sheet listing the coach's providers. With more than one place at the selected provider,
+  the calendar heading is the place name with a chevron ("Oerlikon ⌄"); tapping it opens a sheet
+  listing that provider's places, each with its court count and the number of sessions there
+  today. Each control is hidden when there is only one choice. Together they set the **selected
+  place**.
 - The calendar always shows all sessions wherever they are; with several places each session
   carries a small place tag.
 - The selected place decides where new things go: the courts offered by Add slot, the start times
@@ -68,7 +75,8 @@ providers         id, name, created_at
 places            id, provider_id → providers, name, timezone (default Europe/Zurich),
                   open_time (default 06:00), close_time (default 23:00), position, created_at
 courts            + place_id not null → places; keep name; + position
-venue_admins      → renamed provider_admins; + provider_id not null → providers
+venue_admins      → renamed provider_admins; + provider_id not null → providers;
+                  + place_id null → places (null = whole provider)
 provider_coaches  provider_id, coach_id, status ('invited' | 'active'), added_by (provider_admins.id,
                   null if by SQL), created_at; primary key (provider_id, coach_id)
 coaches           − invited_by
@@ -88,10 +96,13 @@ slots, rentals    unchanged; a session's place is its court's place, its provide
 
 ### Access (RLS and functions)
 
-- `my_provider_ids()`: providers where the caller is an admin. `is_venue_admin()` stays as "admin of
-  at least one provider" so nothing else breaks. Every desk policy that says `is_venue_admin()`
-  today becomes "row belongs to a provider in `my_provider_ids()`", through the place, court or
-  coach link.
+- `my_provider_ids()`: providers where the caller is an admin. `my_place_ids()`: the places the
+  caller administers (the one on their admin row, or all places of the provider when it is null).
+  `is_venue_admin()` stays as "admin of at least one provider" so nothing else breaks. Every desk
+  policy that says `is_venue_admin()` today becomes "row belongs to a place in `my_place_ids()`"
+  (places, courts, rentals, moves, slots on those courts) or "coach linked to a provider in
+  `my_provider_ids()`" (coaches, players, provider_coaches). Adding places and coaches needs a
+  provider-wide admin; place functions need the place in `my_place_ids()`.
 - `my_coach_provider_ids()`: providers the caller's coach accounts are linked to (active). Coaches
   read `providers`, `places`, `courts` and their own `provider_coaches` rows for those. Players read
   `providers`, `places` and `courts` of their coach's providers.
@@ -132,6 +143,8 @@ slots, rentals    unchanged; a session's place is its court's place, its provide
   time is refused by `coach_busy`.
 - Desk B cannot read A's places, courts, rentals, moves or coaches. `add_coach_to_provider` and
   `add_place` refuse a provider the caller does not administer.
+- A place-tied admin of A reads only their place's courts, rentals, moves and sessions, cannot
+  rent a court at A's other place, and cannot add a place or a coach.
 - Removing a coach cancels only their future sessions on A's courts, notifies the players, leaves
   their B sessions alone.
 - A court with a future session cannot be removed; one without can. A slot starting before the
@@ -143,13 +156,15 @@ slots, rentals    unchanged; a session's place is its court's place, its provide
 
 - `src/lib/types.ts`: `Provider`, `Place`, `ProviderCoach`; `Court` gets `place_id`, `position`.
 - `src/lib/store.tsx`: coach data loads providers, places, courts and links; `selectedPlace` in
-  context with a setter persisted to `localStorage`; desk data loads its provider, places and
-  courts (a desk admin with several providers is out of scope: first one wins).
-- `src/ui/kit.tsx`: `PlaceTitle` (name + chevron when there is more than one choice) opening
-  `PlaceSheet` (grouped by provider on the coach side; flat on the desk side). Used by the coach
-  calendar and the desk Courts page.
-- `src/coach/Calendar.tsx`: `PlaceTitle` as the heading; place tag on sessions when >1; Add slot
-  offers the selected place's courts and only start times inside its hours.
+  context with a setter persisted to `localStorage`; desk data loads its provider, its places
+  (`my_place_ids()`) and their courts (a desk admin with several providers is out of scope: first
+  one wins).
+- `src/ui/kit.tsx`: `PickTitle` (a name with a chevron when there is more than one choice) opening
+  a sheet of choices with a line of detail each. Used three times: the coach's provider control,
+  the coach's place heading, the desk Courts page heading.
+- `src/coach/Calendar.tsx`: provider control above the heading (when >1 provider), `PickTitle` as
+  the heading (when >1 place at that provider); place tag on sessions when >1 place overall; Add
+  slot offers the selected place's courts and only start times inside its hours.
 - Courts timetable (coach and player): the selected place's courts and hours.
 - Pending provider invitation → banner with Accept / Decline.
 - `src/coach/Settings.tsx`: remove the Invite another coach panel; add "Where you coach" list.
@@ -161,5 +176,6 @@ slots, rentals    unchanged; a session's place is its court's place, its provide
 
 ## Out of scope
 
-Provider self-registration, desk admins of several providers, per-weekday opening hours,
+Provider self-registration, desk admins of several providers, admins tied to several places (one
+or all), per-weekday opening hours,
 player-side place logic, a coach "home" place marker.
