@@ -1,10 +1,10 @@
-**Standing:** Production DB has 0001–0013 (28 Oct 2026); 0014 (live updates for players) is in the repo and not yet pushed. Welcome slides on PR #1 (branch `welcome-slides`), awaiting Amin's review.
+**Standing:** Providers and places built on branch `providers` (PR open); production has migrations 0001–0014, 0015 (test drafts) and 0016 (providers) are in the repo and not yet pushed. Welcome slides on PR #1, awaiting review.
 **Done recently:**
-- 0012: no overlapping sessions per coach, every session on a court, slot deletion notifies players, desk moves check the coach; desk sees each coach's planned sessions.
-- 0013: fixed player sign-up (0005 had blocked the account-linking trigger); Book.tsx honours the off-day cutoff.
-- Unfinished level tests are kept and resumable (0015 test_drafts, banner on Players/Groups).
-- Six UX items from the UI test fixed: stepper fast taps, partner row wording, live updates for players (0014), WhatsApp button hidden when nothing is left, Add slot picks a free court, 06:00 label.
+- 0016 + UI: a provider owns places (courts, opening hours, own calendar); desk adds/removes coaches, Places page; coaches pick provider and place; coach referrals removed. `providers_test.sql` + all suites green.
+- 0015: unfinished level tests are kept and resumable (banner on Players/Groups).
+- Six UX items from the UI test fixed; 0014 live updates for players.
 **Next:**
-- Welcome slides PR: levels-slide decision, phone check, merge.
-- Hassan's old 90-min slots SQL (if still wanted); separate login per role (later).
-**Blocked / needs the user:** run `supabase db push --linked --yes -p …` for 0014 and 0015.
+- Amin reviews the providers PR, merges, runs `supabase db push --linked --yes -p …` (0015, 0016), renames the "Bandeja" provider/place on the desk Places page.
+- Player-side place logic (which places a player books at) — to discuss.
+- Welcome slides PR #1: levels-slide decision, phone check, merge.
+**Blocked / needs the user:** PR review and the db push.

@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Request, Slot } from '../lib/types';
 import { addDays, D, first, fmt, fmtDT, hm, short, TIMES, WD, WDL, weekOf } from '../lib/util';
-import { anyCourtFree, courtName, groupName, inPriority, isWork, limitHit, matesOf, myRequestFor, nameOf, offState, openGroupRequests, partyText, photoOf, releaseOf, reqParty, seatsTaken, slotKey, slotParty, upcomingFor, weekUsed } from '../lib/derive';
+import { anyCourtFree, courtName, groupName, placeOfCourt, inPriority, isWork, limitHit, matesOf, myRequestFor, nameOf, offState, openGroupRequests, partyText, photoOf, releaseOf, reqParty, seatsTaken, slotKey, slotParty, upcomingFor, weekUsed } from '../lib/derive';
 import { Avatar, Pick, Sheet, SheetHead } from '../ui/kit';
 import { CourtsSheet } from '../ui/CourtsSheet';
 
@@ -106,6 +106,8 @@ export function BookPage() {
   const [courts, setCourts] = useState(false);
   const og = openGroupRequests(d, me, nowKey);
   const open = d.slots.filter((s) => s.status === 'open' && slotKey(s) > nowKey).sort((a, b) => slotKey(a).localeCompare(slotKey(b)));
+  const multi = d.places.length > 1;   // the coach works at several places: say where each session is
+  const placeTag = (courtId: string | null) => (multi && placeOfCourt(d, courtId) ? ` · ${placeOfCourt(d, courtId)!.name}` : '');
   const days = [...new Set(open.map((s) => s.day))];
   const mine = upcomingFor(d, me, nowKey);
   const myReqs = d.requests.filter((r) => r.day >= today && r.status !== 'cancelled' && (r.player_id === me || reqParty(d, r.id).some((p) => p.player_id === me && p.status === 'joined'))).sort((a, b) => slotKey(a).localeCompare(slotKey(b)));
@@ -122,7 +124,7 @@ export function BookPage() {
               <div className="bday" key={day}><span className="eyebrow">{fmt(day)}</span>
                 {open.filter((s) => s.day === day).map((s) => (
                   <div className="brow" key={s.id}>
-                    <span><span className="num">{hm(s.start_time)}</span> <span className="muted">· {s.duration} min</span>{inPriority(d, s) && <> <span className="due" title={'Until ' + fmtDT(releaseOf(d, s)!.priority_until)}>Players first</span></>}</span>
+                    <span><span className="num">{hm(s.start_time)}</span> <span className="muted">· {s.duration} min{placeTag(s.court_id)}</span>{inPriority(d, s) && <> <span className="due" title={'Until ' + fmtDT(releaseOf(d, s)!.priority_until)}>Players first</span></>}</span>
                     {myRequestFor(d, s.id, me) ? <span className="pill planned">Requested</span> : limitHit(d, me, s.day) ? <span className="muted" style={{ fontSize: 12.5 }}>Limit reached</span> : <button className="btn sm primary" onClick={() => setBooking(s)}>Request</button>}
                   </div>
                 ))}
@@ -147,7 +149,7 @@ export function BookPage() {
               const pt = s.kind === 'private' ? partyText(d, slotParty(d, s.id), s.guests, me, s.booked_by) : '';
               return (
                 <div className="uprow" key={s.id}><b>{fmt(s.day)}</b> <span className="num">{hm(s.start_time)}</span>
-                  <div className="muted" style={{ fontSize: 13 }}>{s.kind === 'group' ? groupName(d, s.group_id) || 'Group session' : s.booked_by !== me ? `${first(nameOf(d, s.booked_by))}'s session` : pt ? 'Your session' : 'Private session'} · {s.duration} min{courtName(d, s.court_id) ? ` · ${courtName(d, s.court_id)}` : ''}</div>
+                  <div className="muted" style={{ fontSize: 13 }}>{s.kind === 'group' ? groupName(d, s.group_id) || 'Group session' : s.booked_by !== me ? `${first(nameOf(d, s.booked_by))}'s session` : pt ? 'Your session' : 'Private session'} · {s.duration} min{courtName(d, s.court_id) ? ` · ${courtName(d, s.court_id)}` : ''}{placeTag(s.court_id)}</div>
                   {pt && <div className="party">{pt}</div>}
                 </div>
               );
@@ -186,7 +188,7 @@ function RequestRow({ r }: { r: Request }) {
 
 function RequestForm() {
   const { d, today, run } = useApp();
-  const me = d.me!.id;
+  const me = d.me!.id, multi = d.places.length > 1;
   const [day, setDay] = useState<string | null>(null);
   const [time, setTime] = useState('18:00');
   const [kind, setKind] = useState<'private' | 'group'>('private');
@@ -221,7 +223,7 @@ function RequestForm() {
           <button key={x} type="button" aria-pressed={day === x} onClick={() => setDay(x)}><span>{WD[D(x).getDay()]}</span><b>{D(x).getDate()}</b>{!isWork(d, x) && <span className="o">off</span>}</button>
         ))}</div></div>
       <div className="row2">
-        <div className="field"><label htmlFor="r-time">Start time <span className="help">only times with a free court</span></label><select id="r-time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => { const free = !day || anyCourtFree(d, day, t, d.coach.slot_len); return <option key={t} disabled={!free}>{t}{free ? '' : ' · courts taken'}</option>; })}</select></div>
+        <div className="field"><label htmlFor="r-time">Start time <span className="help">{multi ? "only times with a free court at your coach's places" : 'only times with a free court'}</span></label><select id="r-time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => { const free = !day || anyCourtFree(d, day, t, d.coach.slot_len); return <option key={t} disabled={!free}>{t}{free ? '' : ' · courts taken'}</option>; })}</select></div>
         <div className="field"><span className="lbl">Type</span><Pick options={[['private', 'Private'], ['group', 'Group']]} value={kind} onChange={(v) => { setKind(v); if (v === 'private') setParty({ party: [], guests: [] }); }} /></div>
       </div>
       {kind === 'group' && <><PartyPicker value={party} onChange={setParty} /><OpenPick value={openTo} onChange={setOpenTo} n={n} /></>}
