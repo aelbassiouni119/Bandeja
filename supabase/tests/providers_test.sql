@@ -52,3 +52,37 @@ select '2 lena (player of A) sees A places' t, string_agg(name, ',') from places
 select '2 lena sees 5 courts' t, count(*) from courts;                                          -- 5
 select '2 lena busy view limited to A' t, count(*) from court_busy_times where court_id in (select id from courts where place_id <> :'place_a1');   -- 0
 reset role;
+-- ---------------------------------------------------------------- 3. the desk reads only its own provider
+select id as ca1 from courts where name = 'Court 1' \gset
+select id as cb1 from courts where name = 'B1 Court 1' \gset
+select id as co1 from courts where name = 'Oerlikon 1' \gset
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into work_days (coach_id,day) values (:'ca',current_date+3);
+insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'ca',current_date+3,'18:00',60,'open',:'ca1');
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'cb',current_date+3,'18:00',60,'open',:'cb1');
+insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'cb',current_date+3,'19:00',60,'open',:'co1');
+reset role;
+select id as sa from slots where coach_id = :'ca' \gset
+select id as sb from slots where court_id = :'cb1' \gset
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select '3 desk A sees its coach only' t, string_agg(name, ',') from coaches;                    -- Anna
+select '3 desk A sees A sessions only' t, count(*) from slots;                                  -- 1
+select '3 desk A sees A players' t, count(*) from players;                                      -- 1
+insert into rentals (court_id,day,start_time,duration,name) values (:'cb1',current_date+3,'20:00',60,'Meier');   -- ERROR: new row violates row-level security policy for table "rentals"
+select public.propose_move(:'sb', current_date+3, '20:00', :'ca1', null);                      -- ERROR: Not allowed.
+select public.propose_move(:'sa', current_date+3, '20:00', :'cb1', null);                      -- ERROR: That court is not at your place.
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d3';
+select '3 place admin sees provider coaches' t, string_agg(name, ',') from coaches;             -- Bruno
+select '3 place admin sees Oerlikon sessions only' t, count(*) from slots;                     -- 1
+insert into rentals (court_id,day,start_time,duration,name) values (:'cb1',current_date+3,'20:00',60,'Meier');   -- ERROR: new row violates row-level security policy for table "rentals"
+insert into rentals (court_id,day,start_time,duration,name) values (:'co1',current_date+3,'20:00',60,'Meier');
+select '3 place admin rents at own place' t, count(*) from rentals;                            -- 1
+select '3 place admin moves within own place' t, public.propose_move((select id from slots where court_id = :'co1'), current_date+3, '21:00', :'co1', null) is not null as ok;
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d2';
+select '3 desk B sees both places sessions' t, count(*) from slots;                            -- 2
+select '3 desk B sees the Oerlikon move' t, count(*) from moves;                               -- 1
+reset role;

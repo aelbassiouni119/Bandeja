@@ -437,4 +437,4 @@ select '4j anon' t, has_table_privilege('anon', 'public.rentals', 'select') rent
   has_function_privilege('anon', 'public.invite_coach(text, text)', 'execute') invite;   -- f | f | f | f
 select '4j internal fns hidden' t, has_function_privilege('authenticated', 'public.request_seats_taken(uuid)', 'execute') seats,
   has_function_privilege('authenticated', 'public.court_busy(uuid, date, time, int, uuid, uuid)', 'execute') busy,
-  has_function_privilege('authenticated', 'public.add_venue_admin(text)', 'execute') add_admin;   -- f | f | f
+  has_function_privilege('authenticated', 'public.add_venue_admin(text, text, text)', 'execute') add_admin;   -- f | f | f

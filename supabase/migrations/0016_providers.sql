@@ -151,3 +151,59 @@ revoke execute on function public.my_provider_ids(), public.is_provider_admin(uu
 grant execute on function public.my_provider_ids(), public.is_provider_admin(uuid), public.my_place_ids(), public.my_coach_provider_ids(),
   public.visible_provider_ids(), public.visible_place_ids(), public.desk_coach_ids(), public.desk_court_ids(), public.desk_slot_ids() to authenticated;
 revoke execute on function public.link_new_coach() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------- B. the desk reads its provider (coaches, players) and its places (courts, sessions, rentals, moves)
+drop policy coaches_desk_read       on public.coaches;
+drop policy players_desk_read       on public.players;
+drop policy slots_desk_read         on public.slots;
+drop policy slot_party_desk_read    on public.slot_party;
+drop policy requests_desk_read      on public.booking_requests;
+drop policy request_party_desk_read on public.request_party;
+drop policy groups_desk_read        on public.groups;
+drop policy group_members_desk_read on public.group_members;
+drop policy work_days_desk_read     on public.work_days;
+drop policy rentals_desk            on public.rentals;
+drop policy moves_desk_read         on public.moves;
+drop policy venue_admins_read       on public.venue_admins;
+create policy coaches_desk_read       on public.coaches          for select to authenticated using (id in (select public.desk_coach_ids()));
+create policy players_desk_read       on public.players          for select to authenticated using (coach_id in (select public.desk_coach_ids()));
+create policy slots_desk_read         on public.slots            for select to authenticated using (court_id in (select public.desk_court_ids()));
+create policy slot_party_desk_read    on public.slot_party       for select to authenticated using (slot_id in (select public.desk_slot_ids()));
+create policy requests_desk_read      on public.booking_requests for select to authenticated using (coach_id in (select public.desk_coach_ids()));
+create policy request_party_desk_read on public.request_party    for select to authenticated using (coach_id in (select public.desk_coach_ids()));
+create policy groups_desk_read        on public.groups           for select to authenticated using (coach_id in (select public.desk_coach_ids()));
+create policy group_members_desk_read on public.group_members    for select to authenticated using (coach_id in (select public.desk_coach_ids()));
+create policy work_days_desk_read     on public.work_days        for select to authenticated using (coach_id in (select public.desk_coach_ids()));
+create policy rentals_desk            on public.rentals          for all    to authenticated using (court_id in (select public.desk_court_ids())) with check (court_id in (select public.desk_court_ids()));
+create policy moves_desk_read         on public.moves            for select to authenticated using (slot_id in (select public.desk_slot_ids()));
+create policy venue_admins_read       on public.venue_admins     for select to authenticated using (provider_id in (select public.my_provider_ids()));
+
+-- the desk moves sessions only between courts at its own places
+create or replace function public.propose_move(p_slot uuid, p_day date, p_time time, p_court uuid, p_note text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare s slots; who text; mid uuid;
+begin
+  if not public.is_venue_admin() then raise exception 'Only the desk can propose a move.'; end if;
+  select * into s from slots where id = p_slot for update;
+  if s.id is null then raise exception 'That session no longer exists.'; end if;
+  if s.court_id not in (select public.desk_court_ids()) then raise exception 'Not allowed.'; end if;
+  if p_day is null or p_time is null or p_court is null then raise exception 'Pick a day, a time and a court.'; end if;
+  if p_court not in (select public.desk_court_ids()) then raise exception 'That court is not at your place.'; end if;
+  if s.status = 'draft' then raise exception 'That slot is still a draft.'; end if;
+  if (s.day + s.start_time) < public.coach_now(s.coach_id) then raise exception 'That session is already over.'; end if;
+  if (p_day + p_time) < public.coach_now(s.coach_id) then raise exception 'Pick a time that is still ahead.'; end if;
+  if s.day = p_day and s.start_time = p_time and s.court_id = p_court then raise exception 'That is where the session already is.'; end if;
+  if public.coach_busy(s.coach_id, p_day, p_time, s.duration, s.id) is not null then raise exception 'The coach already has a session then.'; end if;
+  who := public.court_busy(p_court, p_day, p_time, s.duration, s.id, null);
+  if who is not null then raise exception 'That court is taken then by %.', who; end if;
+  if exists (select 1 from moves where slot_id = s.id and status = 'open') then raise exception 'There is already an open move for that session.'; end if;
+  insert into moves (slot_id, coach_id, to_day, to_time, to_court_id, note, created_by)
+    values (s.id, s.coach_id, p_day, p_time, p_court, nullif(trim(coalesce(p_note, '')), ''), auth.uid()) returning id into mid;
+  return mid;
+end $$;
+create or replace function public.cancel_move(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_venue_admin() then raise exception 'Only the desk can cancel a move.'; end if;
+  update moves set status = 'cancelled', answered_at = now() where id = p_id and status = 'open' and slot_id in (select public.desk_slot_ids());
+end $$;
