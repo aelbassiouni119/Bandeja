@@ -85,8 +85,9 @@ capped or floored afterwards either; they move only by match results.
   Each shows provider, place, days, divisions with floor/ceiling and open spots, my eligibility per division
   ("You need 1200 points", "Your rating is above 1100, pick a higher division").
 - **Register**: pick a division, enter the partner's ID. The partner gets a notification and an entry in their
-  Tournaments tab to accept or decline. The pair counts as entered once accepted; until then the spot is held
-  for 48 hours, then released. Either player can withdraw before matches are generated; after that only the
+  Tournaments tab to accept or decline. The pair counts as entered once accepted; until then the pair's spot is held
+  for 48 hours. If the partner declines or doesn't answer, the whole entry is dropped and the registering player
+  is told, so they can register again with someone else. Nobody is ever paired with a stranger. Either player can withdraw before matches are generated; after that only the
   admin can (walkover / void).
 - **My profile**: ID tag (with a copy button), rating, matches played, rating curve (reuse `LevelChart`),
   country and city (editable).
