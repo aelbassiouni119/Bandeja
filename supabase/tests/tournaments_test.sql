@@ -185,3 +185,100 @@ reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a6';
 select public.answer_entry(:'e5', true);
 reset role;
+-- ---------------------------------------------------------------- 4. generating matches: round robin, scheduled on free courts, blocking them
+-- fill division 1 to 4 pairs with new CH players around 1225
+do $$ declare i int; begin
+  for i in 1..6 loop
+    insert into auth.users (id,email,email_confirmed_at) values (('00000000-0000-0000-0000-0000000000c' || i)::uuid, 'c' || i || '@x.ch', now());
+    insert into players (coach_id,name,email,level,user_id) select id, 'C' || i || ' Player', 'c' || i || '@x.ch', 4.5, ('00000000-0000-0000-0000-0000000000c' || i)::uuid from coaches where email = 'anna@x.ch';
+  end loop; end $$;
+do $$ declare i int; begin
+  for i in 1..6 loop
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c' || i, true);
+    perform public.ensure_competitor();
+  end loop; end $$;
+reset request.jwt.claim.sub;
+select tag as tag_c2 from competitors c join auth.users u on u.id = c.user_id where u.email = 'c2@x.ch' \gset
+select tag as tag_c4 from competitors c join auth.users u on u.id = c.user_id where u.email = 'c4@x.ch' \gset
+select tag as tag_c6 from competitors c join auth.users u on u.id = c.user_id where u.email = 'c6@x.ch' \gset
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select public.register_pair(:'div1', :'tag_c2') as e6 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
+select public.answer_entry(:'e6', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c3';
+select public.register_pair(:'div1', :'tag_c4') as e7 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c4';
+select public.answer_entry(:'e7', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c5';
+select public.register_pair(:'div1', :'tag_c6') as e8 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c6';
+select public.answer_entry(:'e8', true);
+reset role;
+select '4 division 1 full' t, count(*) from entries where division_id = :'div1' and status = 'accepted';   -- 4
+-- a fifth pair: Anna's friends, both 1225 → the division is full
+insert into auth.users (id,email,email_confirmed_at) values ('00000000-0000-0000-0000-0000000000c7','c7@x.ch',now()), ('00000000-0000-0000-0000-0000000000c8','c8@x.ch',now());
+insert into players (coach_id,name,email,level,user_id) values (:'ca','C7 Player','c7@x.ch',4.5,'00000000-0000-0000-0000-0000000000c7'), (:'ca','C8 Player','c8@x.ch',4.5,'00000000-0000-0000-0000-0000000000c8');
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c8';
+select public.ensure_competitor() as c8 \gset
+select tag as tag_c8 from competitors where id = :'c8' \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c7';
+select public.register_pair(:'div1', :'tag_c8');     -- ERROR: Division 1 is full.
+reset role;
+-- a rental sits on Court 1 at 09:00 on day 1: the generator must not use that slot
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+insert into rentals (court_id,day,start_time,duration,name) values (:'ca1', current_date+14, '09:00', 60, 'Early bird');
+select public.generate_matches(:'t1');               -- ERROR: Close registration first.
+select public.close_registration(:'t1');
+select public.generate_matches(:'t1');
+select '4 generated' t, status from tournaments where id = :'t1';   -- generated
+select '4 six matches in division 1' t, count(*) from matches where division_id = :'div1';   -- 6
+select '4 one match in division 2' t, count(*) from matches where division_id = :'div2';     -- 1
+select '4 no pair twice in a slot' t, count(*) from (
+  select m.day, m.start_time, e from matches m, unnest(array[m.entry_a, m.entry_b]) e where m.tournament_id = :'t1' group by 1,2,3 having count(*) > 1) x;   -- 0
+select '4 rental slot avoided' t, count(*) from matches where tournament_id = :'t1' and court_id = :'ca1' and day = current_date+14 and start_time = '09:00';   -- 0
+select '4 blocks match the matches' t, count(*) = (select count(*) from matches where tournament_id = :'t1') as ok from tournament_blocks where tournament_id = :'t1';
+select '4 all inside the hours' t, bool_and(start_time >= '09:00' and start_time::interval + make_interval(mins => duration) <= '13:00'::interval) from matches where tournament_id = :'t1';   -- t
+select '4 every match has a court of the tournament' t, bool_and(court_id = any(array[:'ca1'::uuid, :'ca2'::uuid])) from matches where tournament_id = :'t1';   -- t
+-- the blocked time refuses a rental and a session
+insert into rentals (court_id,day,start_time,duration,name) select court_id, day, start_time, 60, 'Clash' from matches where tournament_id = :'t1' limit 1;   -- ERROR: That court is taken then by a tournament match.
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into slots (coach_id,day,start_time,duration,status,court_id) select :'ca', day, start_time, 60, 'draft', court_id from matches where tournament_id = :'t1' limit 1;   -- ERROR: That court is taken then by a tournament match.
+select '4 coach sees the blocks as busy' t, count(*) > 0 as ok from court_busy_times where kind = 'tournament';
+reset role;
+select '4 players were told' t, count(*) from notifications where kind = 'tourney_matches';   -- 11 (12 competitors in play, Anna the coach has no player inbox)
+-- a tournament with too little court time refuses instead of half-scheduling
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.create_tournament(:'prov_a', :'place_a1', 'Tiny', array[current_date+21], '09:00', '10:00', array[:'ca2'::uuid], 60, 1, 6, false, now() + interval '7 days', '[{"name":"D","min":0,"max":9999,"pairs":4}]') as t3 \gset
+select public.publish_tournament(:'t3');
+select id as div3 from divisions where tournament_id = :'t3' \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select public.register_pair(:'div3', :'tag_c2') as e9 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
+select public.answer_entry(:'e9', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c3';
+select public.register_pair(:'div3', :'tag_c4') as e10 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c4';
+select public.answer_entry(:'e10', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c5';
+select public.register_pair(:'div3', :'tag_c6') as e11 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c6';
+select public.answer_entry(:'e11', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.close_registration(:'t3');
+select public.generate_matches(:'t3');               -- ERROR: Not enough court time: 3 matches need 3 slots, there is 1. Add a day, a court or shorten the matches.
+select '4 tiny still closed, nothing scheduled' t, status, (select count(*) from matches where tournament_id = :'t3') as n from tournaments where id = :'t3';   -- closed | 0
+reset role;

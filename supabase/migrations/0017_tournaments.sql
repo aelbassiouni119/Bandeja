@@ -367,3 +367,118 @@ begin
 end $$;
 revoke execute on function public.expire_entries(uuid), public.register_pair(uuid, text), public.answer_entry(uuid, boolean), public.withdraw_entry(uuid) from public, anon;
 grant execute on function public.expire_entries(uuid), public.register_pair(uuid, text), public.answer_entry(uuid, boolean), public.withdraw_entry(uuid) to authenticated;
+
+-- ---------------------------------------------------------------- D. the draw and the schedule
+-- tournament matches block their court like a session or a rental
+create or replace function public.court_busy(p_court uuid, p_day date, p_start time, p_duration int, p_skip_slot uuid default null, p_skip_rental uuid default null)
+returns text language sql stable security definer set search_path = public as $$
+  select x from (
+    select split_part(c.name, ' ', 1) || '''s session' as x
+    from slots s join coaches c on c.id = s.coach_id
+    where s.court_id = p_court and s.day = p_day and (p_skip_slot is null or s.id <> p_skip_slot)
+      and s.start_time < p_start + make_interval(mins => p_duration) and p_start < s.start_time + make_interval(mins => s.duration)
+    union all
+    select 'a rental (' || r.name || ')'
+    from rentals r
+    where r.court_id = p_court and r.day = p_day and (p_skip_rental is null or r.id <> p_skip_rental)
+      and r.start_time < p_start + make_interval(mins => p_duration) and p_start < r.start_time + make_interval(mins => r.duration)
+    union all
+    select 'a tournament match'
+    from tournament_blocks b
+    where b.court_id = p_court and b.day = p_day
+      and b.start_time < p_start + make_interval(mins => p_duration) and p_start < b.start_time + make_interval(mins => b.duration)
+  ) t limit 1
+$$;
+create or replace view public.court_busy_times with (security_invoker = false) as
+  select s.court_id, s.day, s.start_time, s.duration, 'session'::text as kind
+  from public.slots s where s.day >= current_date - 1 and s.court_id in (select id from public.courts where place_id in (select public.visible_place_ids()))
+  union all
+  select r.court_id, r.day, r.start_time, r.duration, 'rental'
+  from public.rentals r where r.day >= current_date - 1 and r.court_id in (select id from public.courts where place_id in (select public.visible_place_ids()))
+  union all
+  select b.court_id, b.day, b.start_time, b.duration, 'tournament'
+  from public.tournament_blocks b where b.day >= current_date - 1 and b.court_id in (select id from public.courts where place_id in (select public.visible_place_ids()));
+
+-- Round robin per division (circle method), then every match gets a day, a start time and a court.
+-- Slots are walked in order (day, time, court); a slot is skipped when the court is taken by anything else,
+-- and a match only goes into a time where neither pair is already playing. Divisions are interleaved round by
+-- round so that every division advances at a similar pace. Refuses when the matches don't fit.
+create or replace function public.generate_matches(p_tournament uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare t tournaments; d divisions; ids uuid[]; n int; r int; i int; home uuid; away uuid; dropped record;
+        total int := 0; placed int := 0; slots int := 0; dy date; tm time; ct uuid; pick tid; k int;
+begin
+  select * into t from tournaments where id = p_tournament and place_id in (select public.my_place_ids()) for update;
+  if t.id is null then raise exception 'Not your tournament.'; end if;
+  if t.status = 'open' and t.registration_until <= now() then update tournaments set status = 'closed' where id = t.id; t.status := 'closed'; end if;
+  if t.status <> 'closed' then raise exception 'Close registration first.'; end if;
+  perform public.expire_entries(t.id);
+  create temp table draw (division_id uuid, round int, ea uuid, eb uuid, day date, start_time time, court_id uuid) on commit drop;
+  for d in select * from divisions where tournament_id = t.id order by position loop
+    ids := array(select id from entries where division_id = d.id and status = 'accepted' order by created_at);
+    n := cardinality(ids);
+    if n < 2 then
+      for dropped in select * from entries where division_id = d.id and status = 'accepted' loop
+        update entries set status = 'dropped', answered_at = now() where id = dropped.id;
+        perform public.notify_competitor(dropped.p1, 'tourney_dropped', d.name || ' at ' || t.name || ' did not get enough pairs and was cancelled.', 'tournament', t.id);
+        perform public.notify_competitor(dropped.p2, 'tourney_dropped', d.name || ' at ' || t.name || ' did not get enough pairs and was cancelled.', 'tournament', t.id);
+      end loop;
+      continue;
+    end if;
+    if n % 2 = 1 then ids := ids || null::uuid; n := n + 1; end if;
+    for r in 1..n-1 loop
+      for i in 1..n/2 loop
+        home := ids[i]; away := ids[n + 1 - i];
+        if home is not null and away is not null then
+          insert into draw (division_id, round, ea, eb) values (d.id, r, home, away); total := total + 1;
+        end if;
+      end loop;
+      ids := ids[1:1] || ids[n:n] || ids[2:n-1];   -- rotate all but the first
+    end loop;
+  end loop;
+  if total = 0 then raise exception 'No division has two pairs.'; end if;
+  -- the slots
+  foreach dy in array t.days loop
+    tm := t.day_start;
+    while tm::interval + make_interval(mins => t.match_minutes) <= t.day_end::interval loop
+      foreach ct in array t.court_ids loop
+        if public.court_busy(ct, dy, tm, t.match_minutes, null, null) is null then
+          slots := slots + 1;
+          -- the first unscheduled match, lowest round first, whose pairs are free at this time
+          select dr.ctid into pick from draw dr
+            where dr.day is null
+              and not exists (select 1 from draw x where x.day = dy and x.start_time = tm and (x.ea in (dr.ea, dr.eb) or x.eb in (dr.ea, dr.eb)))
+            order by dr.round, dr.division_id limit 1;
+          if pick is not null then
+            update draw set day = dy, start_time = tm, court_id = ct where ctid = pick;
+            placed := placed + 1;
+          end if;
+        end if;
+      end loop;
+      tm := tm + make_interval(mins => t.match_minutes);
+    end loop;
+  end loop;
+  if placed < total then
+    raise exception 'Not enough court time: % matches need % slots, there is %. Add a day, a court or shorten the matches.', total, total, slots;
+  end if;
+  insert into matches (tournament_id, division_id, round, entry_a, entry_b, court_id, day, start_time, duration)
+    select t.id, division_id, round, ea, eb, court_id, day, start_time, t.match_minutes from draw;
+  insert into tournament_blocks (tournament_id, match_id, court_id, day, start_time, duration)
+    select t.id, m.id, m.court_id, m.day, m.start_time, m.duration from matches m where m.tournament_id = t.id;
+  update tournaments set status = 'generated' where id = t.id;
+  select count(*) into k from (
+    select public.notify_competitor(x, 'tourney_matches', 'Your matches for ' || t.name || ' are set. See the Tournaments tab.', 'tournament', t.id)
+    from (select distinct unnest(array[e.p1, e.p2]) x from entries e join divisions dv on dv.id = e.division_id where dv.tournament_id = t.id and e.status = 'accepted') p) q;
+  return total;
+end $$;
+revoke execute on function public.generate_matches(uuid) from public, anon;
+grant execute on function public.generate_matches(uuid) to authenticated;
+do $$
+declare x text;
+begin
+  foreach x in array array['competitors','tournaments','divisions','entries','matches','tournament_blocks'] loop
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = x) then
+      execute format('alter publication supabase_realtime add table public.%I', x);
+    end if;
+  end loop;
+end $$;
