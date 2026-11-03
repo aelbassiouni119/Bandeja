@@ -90,3 +90,181 @@ revoke execute on function public.set_provider_region(uuid, text, text), public.
   public.find_competitor(text), public.set_my_region(text, text) from public, anon;
 grant execute on function public.set_provider_region(uuid, text, text), public.my_competitor_id(), public.my_countries(), public.ensure_competitor(),
   public.find_competitor(text), public.set_my_region(text, text) to authenticated;
+
+-- ---------------------------------------------------------------- B. tournaments
+create table public.tournaments (
+  id                 uuid primary key default gen_random_uuid(),
+  provider_id        uuid not null references public.providers(id) on delete cascade,
+  place_id           uuid not null references public.places(id) on delete cascade,
+  name               text not null check (length(trim(name)) >= 2),
+  days               date[] not null check (cardinality(days) >= 1),
+  day_start          time not null,
+  day_end            time not null check (day_end > day_start),
+  court_ids          uuid[] not null check (cardinality(court_ids) >= 1),
+  match_minutes      int not null default 60 check (match_minutes between 20 and 240),
+  sets_best_of       int not null default 3 check (sets_best_of in (1, 3)),
+  games_per_set      int not null default 6 check (games_per_set between 4 and 9),
+  tiebreak           boolean not null default true,
+  registration_until timestamptz not null,
+  status             text not null default 'draft' check (status in ('draft','open','closed','generated','finished')),
+  created_by         uuid references auth.users(id) on delete set null,
+  created_at         timestamptz not null default now()
+);
+create table public.divisions (
+  id            uuid primary key default gen_random_uuid(),
+  tournament_id uuid not null references public.tournaments(id) on delete cascade,
+  name          text not null check (length(trim(name)) >= 1),
+  position      int not null default 0,
+  min_rating    int not null default 0,
+  max_rating    int not null default 9999 check (max_rating >= min_rating),
+  max_pairs     int not null default 4 check (max_pairs between 2 and 64)
+);
+create table public.entries (
+  id          uuid primary key default gen_random_uuid(),
+  division_id uuid not null references public.divisions(id) on delete cascade,
+  p1          uuid not null references public.competitors(id) on delete cascade,
+  p2          uuid not null references public.competitors(id) on delete cascade,
+  status      text not null default 'pending' check (status in ('pending','accepted','declined','expired','withdrawn','dropped')),
+  hold_until  timestamptz not null default now() + interval '48 hours',
+  created_at  timestamptz not null default now(),
+  answered_at timestamptz,
+  check (p1 <> p2)
+);
+create index on public.entries (division_id, status);
+create table public.matches (
+  id            uuid primary key default gen_random_uuid(),
+  tournament_id uuid not null references public.tournaments(id) on delete cascade,
+  division_id   uuid not null references public.divisions(id) on delete cascade,
+  round         int not null,
+  entry_a       uuid not null references public.entries(id) on delete cascade,
+  entry_b       uuid not null references public.entries(id) on delete cascade,
+  court_id      uuid not null references public.courts(id) on delete restrict,
+  day           date not null,
+  start_time    time not null,
+  duration      int not null,
+  status        text not null default 'scheduled' check (status in ('scheduled','reported','confirmed','walkover','void')),
+  score         jsonb,
+  winner        uuid references public.entries(id) on delete set null,
+  reported_by   uuid references public.competitors(id) on delete set null,
+  confirmed_by  uuid references public.competitors(id) on delete set null,
+  note          text,
+  created_at    timestamptz not null default now()
+);
+create table public.tournament_blocks (
+  id            uuid primary key default gen_random_uuid(),
+  tournament_id uuid not null references public.tournaments(id) on delete cascade,
+  match_id      uuid references public.matches(id) on delete cascade,
+  court_id      uuid not null references public.courts(id) on delete cascade,
+  day           date not null,
+  start_time    time not null,
+  duration      int not null
+);
+alter table public.tournaments enable row level security;
+alter table public.divisions enable row level security;
+alter table public.entries enable row level security;
+alter table public.matches enable row level security;
+alter table public.tournament_blocks enable row level security;
+
+-- the desk of the place sees everything there; everyone in the provider's country sees published tournaments
+create or replace function public.visible_tournament_ids() returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select t.id from tournaments t where t.place_id in (select public.my_place_ids())
+  union
+  select t.id from tournaments t join providers p on p.id = t.provider_id
+   where t.status <> 'draft' and p.country in (select public.my_countries())
+$$;
+create or replace function public.desk_tournament_ids() returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select t.id from tournaments t where t.place_id in (select public.my_place_ids())
+$$;
+create policy tournaments_read on public.tournaments for select to authenticated using (id in (select public.visible_tournament_ids()));
+create policy divisions_read   on public.divisions   for select to authenticated using (tournament_id in (select public.visible_tournament_ids()));
+create policy entries_read     on public.entries     for select to authenticated using (
+  p1 = public.my_competitor_id() or p2 = public.my_competitor_id()
+  or division_id in (select d.id from divisions d where d.tournament_id in (select public.desk_tournament_ids()))
+  or (status = 'accepted' and division_id in (select d.id from divisions d where d.tournament_id in (select public.visible_tournament_ids()))));
+create policy matches_read     on public.matches     for select to authenticated using (tournament_id in (select public.visible_tournament_ids()));
+create policy blocks_read      on public.tournament_blocks for select to authenticated using (tournament_id in (select public.visible_tournament_ids()));
+grant select on public.tournaments, public.divisions, public.entries, public.matches, public.tournament_blocks to authenticated;
+
+-- divisions come as [{"name","min","max","pairs"}]
+create or replace function public.set_divisions(p_tournament uuid, p_divisions jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare d jsonb; i int := 0;
+begin
+  if p_divisions is null or jsonb_typeof(p_divisions) <> 'array' or jsonb_array_length(p_divisions) = 0 then raise exception 'Add at least one division.'; end if;
+  delete from divisions where tournament_id = p_tournament;
+  for d in select * from jsonb_array_elements(p_divisions) loop
+    i := i + 1;
+    insert into divisions (tournament_id, name, position, min_rating, max_rating, max_pairs)
+      values (p_tournament, coalesce(d->>'name', 'Division ' || i), i, coalesce((d->>'min')::int, 0), coalesce((d->>'max')::int, 9999), coalesce((d->>'pairs')::int, 4));
+  end loop;
+end $$;
+revoke execute on function public.set_divisions(uuid, jsonb) from public, anon, authenticated;
+
+create or replace function public.check_tournament_shape(p_provider uuid, p_place uuid, p_days date[], p_start time, p_end time, p_courts uuid[], p_until timestamptz) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_place not in (select public.my_place_ids()) or not exists (select 1 from places where id = p_place and provider_id = p_provider) then raise exception 'Not your place.'; end if;
+  if p_days is null or cardinality(p_days) = 0 then raise exception 'Pick at least one day.'; end if;
+  if p_start is null or p_end is null or p_end <= p_start then raise exception 'The day must end after it starts.'; end if;
+  if p_courts is null or cardinality(p_courts) = 0 then raise exception 'Pick at least one court.'; end if;
+  if exists (select 1 from unnest(p_courts) c where c not in (select id from courts where place_id = p_place)) then raise exception 'Every court must be at that place.'; end if;
+  if p_until is null then raise exception 'Set a registration deadline.'; end if;
+end $$;
+revoke execute on function public.check_tournament_shape(uuid, uuid, date[], time, time, uuid[], timestamptz) from public, anon, authenticated;
+
+create or replace function public.create_tournament(p_provider uuid, p_place uuid, p_name text, p_days date[], p_start time, p_end time, p_courts uuid[],
+  p_minutes int, p_best_of int, p_games int, p_tiebreak boolean, p_until timestamptz, p_divisions jsonb) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare tid uuid;
+begin
+  perform public.check_tournament_shape(p_provider, p_place, p_days, p_start, p_end, p_courts, p_until);
+  insert into tournaments (provider_id, place_id, name, days, day_start, day_end, court_ids, match_minutes, sets_best_of, games_per_set, tiebreak, registration_until, created_by)
+    values (p_provider, p_place, trim(p_name), (select array_agg(distinct d order by d) from unnest(p_days) d), p_start, p_end, p_courts, coalesce(p_minutes, 60), coalesce(p_best_of, 3), coalesce(p_games, 6), coalesce(p_tiebreak, true), p_until, auth.uid())
+    returning id into tid;
+  perform public.set_divisions(tid, p_divisions);
+  return tid;
+end $$;
+create or replace function public.update_tournament(p_id uuid, p_name text, p_days date[], p_start time, p_end time, p_courts uuid[],
+  p_minutes int, p_best_of int, p_games int, p_tiebreak boolean, p_until timestamptz, p_divisions jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare t tournaments;
+begin
+  select * into t from tournaments where id = p_id and place_id in (select public.my_place_ids());
+  if t.id is null then raise exception 'Not your tournament.'; end if;
+  if t.status <> 'draft' then raise exception 'Only a draft can be edited.'; end if;
+  perform public.check_tournament_shape(t.provider_id, t.place_id, p_days, p_start, p_end, p_courts, p_until);
+  update tournaments set name = trim(p_name), days = (select array_agg(distinct d order by d) from unnest(p_days) d), day_start = p_start, day_end = p_end, court_ids = p_courts,
+    match_minutes = coalesce(p_minutes, 60), sets_best_of = coalesce(p_best_of, 3), games_per_set = coalesce(p_games, 6), tiebreak = coalesce(p_tiebreak, true), registration_until = p_until
+    where id = p_id;
+  if p_divisions is not null then perform public.set_divisions(p_id, p_divisions); end if;
+end $$;
+create or replace function public.publish_tournament(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare t tournaments;
+begin
+  select * into t from tournaments where id = p_id and place_id in (select public.my_place_ids());
+  if t.id is null then raise exception 'Not your tournament.'; end if;
+  if t.status <> 'draft' then raise exception 'Already published.'; end if;
+  if t.registration_until <= now() then raise exception 'The registration deadline is already past.'; end if;
+  if t.days[1] < current_date then raise exception 'The first day is already past.'; end if;
+  if not exists (select 1 from divisions where tournament_id = p_id) then raise exception 'Add at least one division.'; end if;
+  update tournaments set status = 'open' where id = p_id;
+end $$;
+create or replace function public.close_registration(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update tournaments set status = 'closed' where id = p_id and status = 'open' and place_id in (select public.my_place_ids());
+  if not found then raise exception 'Not your tournament, or registration is not open.'; end if;
+end $$;
+create or replace function public.delete_tournament(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  delete from tournaments where id = p_id and status = 'draft' and place_id in (select public.my_place_ids());
+  if not found then raise exception 'Only a draft can be deleted.'; end if;
+end $$;
+revoke execute on function public.visible_tournament_ids(), public.desk_tournament_ids(), public.create_tournament(uuid, uuid, text, date[], time, time, uuid[], int, int, int, boolean, timestamptz, jsonb),
+  public.update_tournament(uuid, text, date[], time, time, uuid[], int, int, int, boolean, timestamptz, jsonb), public.publish_tournament(uuid), public.close_registration(uuid), public.delete_tournament(uuid) from public, anon;
+grant execute on function public.visible_tournament_ids(), public.desk_tournament_ids(), public.create_tournament(uuid, uuid, text, date[], time, time, uuid[], int, int, int, boolean, timestamptz, jsonb),
+  public.update_tournament(uuid, text, date[], time, time, uuid[], int, int, int, boolean, timestamptz, jsonb), public.publish_tournament(uuid), public.close_registration(uuid), public.delete_tournament(uuid) to authenticated;

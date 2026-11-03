@@ -65,3 +65,47 @@ select public.set_provider_region(:'prov_b', 'AT', null);                       
 select public.set_provider_region(:'prov_a', 'CH', 'Zürich');
 select '1 provider city' t, city from providers where id = :'prov_a';                      -- Zürich
 reset role;
+-- ---------------------------------------------------------------- 2. the desk creates tournaments; who sees them
+select id as ca1 from courts where name = 'Court 1' \gset
+select id as ca2 from courts where name = 'Court 2' \gset
+select id as a21 from courts where name = 'A2 Court 1' \gset
+select id as cb1 from courts where name = 'B Court 1' \gset
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.create_tournament(:'prov_a', :'place_a1', 'Autumn Open', array[current_date+14, current_date+15], '09:00', '13:00', array[:'ca1'::uuid, :'ca2'::uuid], 60, 3, 6, true, now() + interval '7 days',
+  '[{"name":"Division 1","min":1100,"max":2000,"pairs":4},{"name":"Division 2","min":0,"max":1100,"pairs":4}]') as t1 \gset
+select '2 draft' t, status, cardinality(days) as days, cardinality(court_ids) as courts from tournaments where id = :'t1';   -- draft | 2 | 2
+select '2 two divisions' t, string_agg(name, ',' order by position) from divisions where tournament_id = :'t1';   -- Division 1,Division 2
+select public.create_tournament(:'prov_a', :'place_a1', 'Bad courts', array[current_date+20], '09:00', '13:00', array[:'cb1'::uuid], 60, 3, 6, true, now() + interval '7 days', '[{"name":"D","min":0,"max":9999,"pairs":4}]');   -- ERROR: Every court must be at that place.
+select public.create_tournament(:'prov_a', :'place_a1', 'Bad hours', array[current_date+20], '13:00', '09:00', array[:'ca1'::uuid], 60, 3, 6, true, now() + interval '7 days', '[{"name":"D","min":0,"max":9999,"pairs":4}]');   -- ERROR: The day must end after it starts.
+select public.create_tournament(:'prov_a', :'place_a1', 'No div', array[current_date+20], '09:00', '13:00', array[:'ca1'::uuid], 60, 3, 6, true, now() + interval '7 days', '[]');   -- ERROR: Add at least one division.
+select public.create_tournament(:'prov_b', :'place_b1', 'Not mine', array[current_date+20], '09:00', '13:00', array[:'cb1'::uuid], 60, 3, 6, true, now() + interval '7 days', '[{"name":"D","min":0,"max":9999,"pairs":4}]');   -- ERROR: Not your place.
+reset role;
+-- a draft is invisible to players; published is visible in CH only
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select '2 lena sees no draft' t, count(*) from tournaments;                 -- 0
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.publish_tournament(:'t1');
+select '2 open' t, status from tournaments where id = :'t1';                -- open
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select '2 lena sees it' t, name from tournaments;                           -- Autumn Open
+select '2 and its divisions' t, count(*) from divisions;                    -- 2
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+select '2 paul (DE) sees nothing' t, count(*) from tournaments;             -- 0
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d2';
+select '2 desk B sees nothing' t, count(*) from tournaments;                -- 0
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d3';
+select '2 place A2 admin sees the published one like anyone in CH' t, count(*) from tournaments;  -- 1
+select public.create_tournament(:'prov_a', :'place_a1', 'Nope', array[current_date+20], '09:00', '13:00', array[:'ca1'::uuid], 60, 3, 6, true, now() + interval '7 days', '[{"name":"D","min":0,"max":9999,"pairs":4}]');   -- ERROR: Not your place.
+select public.create_tournament(:'prov_a', :'place_a2', 'A2 Cup', array[current_date+30], '09:00', '12:00', array[:'a21'::uuid], 60, 1, 6, false, now() + interval '7 days', '[{"name":"D","min":0,"max":9999,"pairs":3}]') as t2 \gset
+select '2 place admin creates at own place' t, count(*) from tournaments;   -- 2
+select public.delete_tournament(:'t2');
+select '2 draft deleted' t, count(*) from tournaments;                      -- 1
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.update_tournament(:'t1', 'Autumn Open', array[current_date+14, current_date+15], '09:00', '13:00', array[:'ca1'::uuid, :'ca2'::uuid], 60, 3, 6, true, now() + interval '7 days', null);   -- ERROR: Only a draft can be edited.
+reset role;
