@@ -1,8 +1,8 @@
-**Standing:** Providers and places merged to main (3 Nov 2026) and deployed; production DB has 0001–0016. Welcome slides on PR #1, awaiting review. Tournaments + rating system in design.
+**Standing:** Tournaments part 1 on branch `tournaments` (PR pending review); production has 0001–0016. Welcome slides PR #1 awaiting review.
 **Done recently:**
-- 0016 + UI: providers → places → courts, opening hours, desk adds/removes coaches, coach picks the place per session, referrals removed.
-- 0015: unfinished level tests kept and resumable.
+- 0017 + UI: competitor profiles (ID, seeded rating), provider country, desk creates/publishes tournaments with divisions, pair registration with partner accept, generated round-robin schedule blocking courts.
+- Providers and places merged and deployed (3 Nov).
 **Next:**
-- Tournaments and rating (doubles Elo): ten open questions sent to Amin (starting points, pair gating, match format, scheduling, walkovers, score entry, region, player IDs, coaches as players, fees); spec after answers.
+- Tournaments part 2: score entry with opponent confirmation, walkover/void, close tournament and update points, rankings, profile curve.
 - Player-side place logic; welcome slides PR #1.
-**Blocked / needs the user:** answers to the tournament questions; desk Places page: name the real place and set hours.
+**Blocked / needs the user:** review/merge of the tournaments PR, then `supabase db push --linked --yes -p …` for 0017.
