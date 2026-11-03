@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { supabase, uploadPhoto } from '../lib/supabase';
+import { TournamentsPage } from '../shared/Tournaments';
 import { useApp } from '../lib/store';
 import type { Data, Player } from '../lib/types';
 import { errMsg, first, fmt, hm, lv, rel, short } from '../lib/util';
@@ -18,12 +19,14 @@ export function PlayerApp() {
       { to: '/home', label: 'Home', icon: 'home', badge: unreadCount(d), alert: true },
       { to: '/book', label: 'Book', icon: 'calendar' },
       { to: '/reviews', label: 'Reviews', icon: 'reviews' },
+      { to: '/tournaments', label: 'Tournaments', icon: 'trophy' },
       { to: '/settings', label: 'Settings', icon: 'settings' },
     ]}>
       <Routes>
         <Route path="/home" element={<Home />} />
         <Route path="/book" element={<BookPage />} />
         <Route path="/reviews" element={<Reviews />} />
+        <Route path="/tournaments" element={<TournamentsPage />} />
         <Route path="/settings" element={<PlayerSettings />} />
         <Route path="*" element={<Navigate to="/home" replace />} />
       </Routes>

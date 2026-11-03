@@ -5,18 +5,25 @@ import { courtsAt } from '../lib/derive';
 import { TIMES } from '../lib/util';
 import type { Place } from '../lib/types';
 import { Sheet, SheetHead } from '../ui/kit';
+import { RegionSheet } from '../shared/Tournaments';
 
 // Each place of the provider: its name, opening hours and courts. A place-tied admin sees only their place.
 export function PlacesPage() {
-  const { d, run } = useDesk();
+  const { d, run, reload } = useDesk();
   const [name, setName] = useState(''); const [busy, setBusy] = useState(false);
+  const [region, setRegion] = useState(false);
   const wide = d.admin.place_id === null;
+  const prov = d.providers[0];
   const add = async () => {
     const n = name.trim(); if (busy || n.length < 2) return;
     setBusy(true); if (await run(() => supabase.rpc('add_place', { p_provider: d.admin.provider_id, p_name: n }), `${n} added`)) setName(''); setBusy(false);
   };
   return (
     <div className="stack-v"><div className="head-row"><div><h2 className="h2">Places</h2><p className="muted sub">{d.providers[0]?.name}</p></div></div>
+      {wide && prov && <div className="panel"><h3>{prov.name}</h3>
+        <div className="muted" style={{ fontSize: 13.5 }}>{prov.country || 'CH'}{prov.city ? `, ${prov.city}` : ''} · players in this country see your tournaments <button className="linkbtn" onClick={() => setRegion(true)}>Change</button></div>
+        {region && <RegionSheet provider={prov.id} country={prov.country || 'CH'} city={prov.city || ''} onClose={() => setRegion(false)} onSaved={reload} />}
+      </div>}
       {d.places.map((p) => <PlaceCard key={p.id} p={p} />)}
       {!d.places.length && <p className="empty">No places yet.</p>}
       {wide && <div className="panel"><h3>Add a place</h3>

@@ -11,6 +11,7 @@ import { AccountPanel } from '../ui/Account';
 import { InviteSheet, coachInviteText } from '../coach/Players';
 import { CourtsPage } from './Courts';
 import { PlacesPage } from './Places';
+import { TournamentsPage } from './Tournaments';
 
 export function DeskApp() {
   const { d } = useDesk();
@@ -20,7 +21,7 @@ export function DeskApp() {
       { to: '/coaches', label: 'Coaches', icon: 'players' },
       { to: '/places', label: 'Places', icon: 'home' },
       { to: '/customers', label: 'Customers', icon: 'groups' },
-      { to: '/tournaments', label: 'Tournaments', icon: 'asks' },
+      { to: '/tournaments', label: 'Tournaments', icon: 'trophy' },
       { to: '/settings', label: 'Settings', icon: 'settings' },
     ]}>
       <Routes>
@@ -28,7 +29,7 @@ export function DeskApp() {
         <Route path="/coaches" element={<CoachesPage />} />
         <Route path="/places" element={<PlacesPage />} />
         <Route path="/customers" element={<CustomersPage />} />
-        <Route path="/tournaments" element={<Soon title="Tournaments" text="Coming soon." />} />
+        <Route path="/tournaments" element={<TournamentsPage />} />
         <Route path="/settings" element={<div className="set"><AccountPanel /><Appearance /></div>} />
         <Route path="*" element={<Navigate to="/calendar" replace />} />
       </Routes>
@@ -36,9 +37,6 @@ export function DeskApp() {
   );
 }
 
-function Soon({ title, text }: { title: string; text: string }) {
-  return <div className="stack-v"><div className="head-row"><div><h2 className="h2">{title}</h2></div></div><p className="empty">{text}</p></div>;
-}
 
 // Every coach of the provider, and a form to add one more. Only a provider-wide admin adds or removes.
 function CoachesPage() {

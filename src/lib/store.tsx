@@ -119,7 +119,7 @@ async function loadDesk(uid: string, views: View[]): Promise<DeskData> {
   const [user, admins, providers, places, coaches, players, courts, pending, slots, rentals, moves] = await Promise.all([
     supabase.auth.getUser().then((r) => r.data.user),
     maybe<{ provider_id: string; place_id: string | null }[]>(supabase.from('venue_admins').select('provider_id,place_id').eq('user_id', uid), []),
-    maybe<Provider[]>(supabase.from('providers').select('id,name').order('name'), []),
+    maybe<Provider[]>(supabase.from('providers').select('*').order('name'), []),
     maybe<Place[]>(supabase.from('places').select('*').order('position').order('name'), []),
     must<Coach[]>(supabase.from('coaches').select('*').order('created_at')),
     must<Player[]>(supabase.from('players').select('*').order('name')),
