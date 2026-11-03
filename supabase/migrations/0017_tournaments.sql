@@ -268,3 +268,102 @@ revoke execute on function public.visible_tournament_ids(), public.desk_tourname
   public.update_tournament(uuid, text, date[], time, time, uuid[], int, int, int, boolean, timestamptz, jsonb), public.publish_tournament(uuid), public.close_registration(uuid), public.delete_tournament(uuid) from public, anon;
 grant execute on function public.visible_tournament_ids(), public.desk_tournament_ids(), public.create_tournament(uuid, uuid, text, date[], time, time, uuid[], int, int, int, boolean, timestamptz, jsonb),
   public.update_tournament(uuid, text, date[], time, time, uuid[], int, int, int, boolean, timestamptz, jsonb), public.publish_tournament(uuid), public.close_registration(uuid), public.delete_tournament(uuid) to authenticated;
+
+-- ---------------------------------------------------------------- C. registering as a pair
+alter table public.notifications drop constraint notifications_kind_check;
+alter table public.notifications add constraint notifications_kind_check
+  check (kind in ('confirmed','filled','invite','invite_answer','cancelled','group_joined','group_confirmed','declined','moved',
+                  'tourney_invite','tourney_answer','tourney_dropped','tourney_matches','tourney_score','tourney_result'));
+alter table public.notifications drop constraint notifications_ref_kind_check;
+alter table public.notifications add constraint notifications_ref_kind_check check (ref_kind in ('request','slot','tournament','entry','match'));
+
+-- a notice to a competitor: lands in their player inbox (any of their player rows); coaches have none and see it on the tab
+create or replace function public.notify_competitor(p_to uuid, p_kind text, p_text text, p_ref_kind text, p_ref uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare pl players;
+begin
+  select p.* into pl from players p join competitors c on c.user_id = p.user_id where c.id = p_to order by p.created_at limit 1;
+  if pl.id is not null then
+    insert into notifications (coach_id, player_id, kind, text, ref_kind, ref_id) values (pl.coach_id, pl.id, p_kind, p_text, p_ref_kind, p_ref);
+  end if;
+end $$;
+revoke execute on function public.notify_competitor(uuid, text, text, text, uuid) from public, anon, authenticated;
+
+-- invitations past their hold: the pair is dropped and the one who registered is told
+create or replace function public.expire_entries(p_tournament uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare e record;
+begin
+  for e in select en.*, t.name as tname from entries en join divisions d on d.id = en.division_id join tournaments t on t.id = d.tournament_id
+           where t.id = p_tournament and en.status = 'pending' and en.hold_until < now() loop
+    update entries set status = 'expired', answered_at = now() where id = e.id;
+    perform public.notify_competitor(e.p1, 'tourney_dropped', (select name from competitors where id = e.p2) || ' did not answer in time. Register again with someone else for ' || e.tname || '.', 'tournament', p_tournament);
+  end loop;
+end $$;
+
+create or replace function public.register_pair(p_division uuid, p_partner_tag text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare me uuid; partner competitors; d divisions; t tournaments; mine competitors; eid uuid; taken int;
+begin
+  me := public.ensure_competitor();
+  select * into mine from competitors where id = me;
+  select * into d from divisions where id = p_division;
+  if d.id is null then raise exception 'That division no longer exists.'; end if;
+  select * into t from tournaments where id = d.tournament_id;
+  if t.status <> 'open' or t.registration_until <= now() or not exists (select 1 from providers p where p.id = t.provider_id and p.country in (select public.my_countries())) then
+    raise exception 'Registration is closed.';
+  end if;
+  perform public.expire_entries(t.id);
+  select * into partner from competitors where tag = upper(trim(coalesce(p_partner_tag, '')));
+  if partner.id is null then raise exception 'No player with that ID.'; end if;
+  if partner.id = me then raise exception 'Pick someone else as your partner.'; end if;
+  if exists (select 1 from entries e join divisions x on x.id = e.division_id where x.tournament_id = t.id and e.status in ('pending','accepted') and (e.p1 = me or e.p2 = me)) then
+    raise exception 'You are already in this tournament.';
+  end if;
+  if exists (select 1 from entries e join divisions x on x.id = e.division_id where x.tournament_id = t.id and e.status in ('pending','accepted') and (e.p1 = partner.id or e.p2 = partner.id)) then
+    raise exception '% is already in this tournament.', partner.name;
+  end if;
+  if mine.rating < d.min_rating then raise exception 'You need % points for %.', d.min_rating, d.name; end if;
+  if partner.rating < d.min_rating then raise exception '% needs % points for %.', partner.name, d.min_rating, d.name; end if;
+  if (mine.rating + partner.rating) / 2 > d.max_rating then raise exception 'Your rating is above %. Pick a higher division.', d.max_rating; end if;
+  select count(*) into taken from entries where division_id = d.id and status in ('pending','accepted');
+  if taken >= d.max_pairs then raise exception '% is full.', d.name; end if;
+  insert into entries (division_id, p1, p2) values (d.id, me, partner.id) returning id into eid;
+  perform public.notify_competitor(partner.id, 'tourney_invite', mine.name || ' wants to play ' || t.name || ' (' || d.name || ') with you. Answer within 48 hours.', 'entry', eid);
+  return eid;
+end $$;
+
+create or replace function public.answer_entry(p_entry uuid, p_accept boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare e entries; me uuid; t tournaments; d divisions;
+begin
+  me := public.ensure_competitor();
+  select * into e from entries where id = p_entry;
+  if e.id is null or e.p2 <> me then raise exception 'Only the invited partner can answer.'; end if;
+  if e.status = 'expired' or (e.status = 'pending' and e.hold_until < now()) then
+    update entries set status = 'expired', answered_at = now() where id = e.id and status = 'pending';
+    raise exception 'That invitation has expired.';
+  end if;
+  if e.status <> 'pending' then raise exception 'That invitation was already answered.'; end if;
+  select * into d from divisions where id = e.division_id; select * into t from tournaments where id = d.tournament_id;
+  if t.status <> 'open' then raise exception 'Registration is closed.'; end if;
+  update entries set status = case when p_accept then 'accepted' else 'declined' end, answered_at = now() where id = e.id;
+  perform public.notify_competitor(e.p1, 'tourney_answer', (select name from competitors where id = me) || case when p_accept then ' is in: you play ' || t.name || ' (' || d.name || ') together.' else ' said no to ' || t.name || '. Register again with someone else.' end, 'entry', e.id);
+end $$;
+
+create or replace function public.withdraw_entry(p_entry uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare e entries; me uuid; tr tournaments; other uuid;
+begin
+  me := public.ensure_competitor();
+  select * into e from entries where id = p_entry;
+  if e.id is null or (e.p1 <> me and e.p2 <> me) then raise exception 'Not your entry.'; end if;
+  if e.status not in ('pending','accepted') then raise exception 'That entry is no longer active.'; end if;
+  select t.* into tr from tournaments t join divisions d on d.tournament_id = t.id where d.id = e.division_id;
+  if tr.status not in ('open','closed') then raise exception 'The matches are already set. Ask the desk.'; end if;
+  update entries set status = 'withdrawn', answered_at = now() where id = e.id;
+  other := case when e.p1 = me then e.p2 else e.p1 end;
+  perform public.notify_competitor(other, 'tourney_dropped', (select name from competitors where id = me) || ' withdrew your pair from ' || tr.name || '.', 'tournament', tr.id);
+end $$;
+revoke execute on function public.expire_entries(uuid), public.register_pair(uuid, text), public.answer_entry(uuid, boolean), public.withdraw_entry(uuid) from public, anon;
+grant execute on function public.expire_entries(uuid), public.register_pair(uuid, text), public.answer_entry(uuid, boolean), public.withdraw_entry(uuid) to authenticated;

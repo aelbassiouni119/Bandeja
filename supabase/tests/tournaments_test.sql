@@ -109,3 +109,79 @@ reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
 select public.update_tournament(:'t1', 'Autumn Open', array[current_date+14, current_date+15], '09:00', '13:00', array[:'ca1'::uuid, :'ca2'::uuid], 60, 3, 6, true, now() + interval '7 days', null);   -- ERROR: Only a draft can be edited.
 reset role;
+-- ---------------------------------------------------------------- 3. registering as a pair
+select id as div1 from divisions where tournament_id = :'t1' and position = 1 \gset
+select id as div2 from divisions where tournament_id = :'t1' and position = 2 \gset
+select tag as tag_lena from competitors where id = :'lena' \gset
+select tag as tag_marco from competitors where id = :'marco' \gset
+select tag as tag_nora from competitors where id = :'nora' \gset
+select tag as tag_omar from competitors where id = :'omar' \gset
+select tag as tag_anna from competitors where id = :'anna' \gset
+select tag as tag_paul from competitors where id = :'paul' \gset
+-- Lena (1150) + Nora (1300): division 1 ok; Lena + Marco (850): Marco below the floor
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.register_pair(:'div1', :'tag_lena');                 -- ERROR: Pick someone else as your partner.
+select public.register_pair(:'div1', 'ZZZ-999');                   -- ERROR: No player with that ID.
+select public.register_pair(:'div1', :'tag_marco');                -- ERROR: Marco B needs 1100 points for Division 1.
+select public.register_pair(:'div2', :'tag_nora');                 -- ERROR: Your rating is above 1100. Pick a higher division.  (average 1225)
+select public.register_pair(:'div1', :'tag_nora') as e1 \gset
+select '3 pending' t, status from entries where id = :'e1';         -- pending
+select public.register_pair(:'div2', :'tag_omar');                 -- ERROR: You are already in this tournament.
+reset role;
+select '3 nora was told' t, count(*) from notifications where kind = 'tourney_invite' and player_id = (select id from players where email = 'nora@x.ch');   -- 1
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+select public.answer_entry(:'e1', true);                           -- ERROR: Only the invited partner can answer.
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select public.answer_entry(:'e1', true);
+select '3 accepted' t, status from entries where id = :'e1';        -- accepted
+reset role;
+select '3 lena was told' t, count(*) from notifications where kind = 'tourney_answer' and player_id = (select id from players where email = 'lena@x.ch');   -- 1
+-- Anna (coach, 1000) + Omar (1000) in division 2 (ceiling 1100): ok. Paul from DE cannot see it.
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.register_pair(:'div2', :'tag_omar') as e2 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a4';
+select public.answer_entry(:'e2', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+select public.register_pair(:'div2', :'tag_omar');                 -- ERROR: Registration is closed.
+reset role;
+-- expiry: a pending invite older than 48 h drops the entry and tells the registering player
+insert into auth.users (id,email,email_confirmed_at) values ('00000000-0000-0000-0000-0000000000a5','rita@x.ch',now()), ('00000000-0000-0000-0000-0000000000a6','sven@x.ch',now());
+insert into players (coach_id,name,email,level,user_id) values (:'ca','Rita R','rita@x.ch',3,'00000000-0000-0000-0000-0000000000a5'), (:'ca','Sven S','sven@x.ch',3,'00000000-0000-0000-0000-0000000000a6');
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select public.ensure_competitor() as rita \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a6';
+select public.ensure_competitor() as sven \gset
+select tag as tag_sven from competitors where id = :'sven' \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select public.register_pair(:'div2', :'tag_sven') as e3 \gset
+reset role;
+update entries set hold_until = now() - interval '1 hour' where id = :'e3';
+select public.expire_entries(:'t1');
+select '3 expired' t, status from entries where id = :'e3';         -- expired
+select '3 rita was told' t, count(*) from notifications where kind = 'tourney_dropped' and player_id = (select id from players where email = 'rita@x.ch');   -- 1
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a6';
+select public.answer_entry(:'e3', true);                           -- ERROR: That invitation has expired.
+reset role;
+-- Rita registers again with Sven; Sven accepts; withdraw and re-register
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select public.register_pair(:'div2', :'tag_sven') as e4 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a6';
+select public.answer_entry(:'e4', true);
+reset role;
+select '3 division 2 has 2 pairs' t, count(*) from entries where division_id = :'div2' and status = 'accepted';   -- 2
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a6';
+select public.withdraw_entry(:'e4');
+select '3 withdrawn' t, status from entries where id = :'e4';       -- withdrawn
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select public.register_pair(:'div2', :'tag_sven') as e5 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a6';
+select public.answer_entry(:'e5', true);
+reset role;
