@@ -9,11 +9,13 @@ const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
 // Read-only timetable of the courts for one day: what is taken, by a session or a rental, without names.
 export function CourtsSheet({ day: init, onClose }: { day?: string; onClose: () => void }) {
-  const { d, today, reload, place } = useApp();
+  const { d, today, reload, place: lastPlace } = useApp();
   const [day, setDay] = useState(init || today);
+  const [pl, setPl] = useState(lastPlace?.id || d.places[0]?.id || '');
+  const place = d.places.find((p) => p.id === pl) || null;
   useEffect(() => { reload(); }, [reload]);   // rentals aren't pushed live to coaches and players
   const [START, END] = hoursOf(place);
-  const courts = courtsAt(d, place?.id || null);
+  const courts = courtsAt(d, pl || null);
   const n = courts.length, busy = d.busy.filter((b) => b.day === day);
   const hours = [...Array(END - START)].map((_, k) => String(START + k).padStart(2, '0') + ':00');
   return (
@@ -25,6 +27,7 @@ export function CourtsSheet({ day: init, onClose }: { day?: string; onClose: () 
         {day !== today && <button className="btn sm" onClick={() => setDay(today)}>Today</button>}
         <span className="muted" style={{ fontSize: 13 }}>Grey is taken. White is free.</span>
       </div>
+      {d.places.length > 1 && <div className="pick">{d.places.map((p) => <button key={p.id} type="button" aria-pressed={p.id === pl} onClick={() => setPl(p.id)}>{d.providers.length > 1 ? `${d.providers.find((x) => x.id === p.provider_id)?.name} · ` : ''}{p.name}</button>)}</div>}
       {n === 0 ? <p className="empty">No courts set up yet.</p> : (
         <div className="cg-wrap"><div className="cg" style={{ '--n': n, '--rh': RH + 'px' } as React.CSSProperties}>
           <div className="hd" />{courts.map((c) => <div className="hd" key={c.id}>{c.name.replace('Court ', 'C')}</div>)}

@@ -45,18 +45,15 @@ Nothing from one provider shows up at another.
 - Coach referrals are gone: no "Invite another coach" in Settings, no `invited_by`.
 - With one place nothing looks different.
 - With more than one provider, a provider control sits above the calendar ("JPadel ⌄"); tapping it
-  opens a sheet listing the coach's providers. With more than one place at the selected provider,
-  the calendar heading is the place name with a chevron ("Oerlikon ⌄"); tapping it opens a sheet
-  listing that provider's places, each with its court count and the number of sessions there
-  today. Each control is hidden when there is only one choice. Together they set the **selected
-  place**.
+  opens a sheet listing the coach's providers. The **place is picked per session**: the Add slot
+  form and the "Where?" sheet (when confirming off-day requests) start with a place choice when the
+  coach has more than one place, defaulting to the place used last. The courts timetable has the
+  same choice.
 - The calendar always shows all sessions wherever they are; with several places each session
   carries a small place tag.
-- The selected place decides where new things go: the courts offered by Add slot, the start times
-  offered (inside the place's opening hours), the Courts timetable, the court that an accepted
-  off-day request gets, and the "Every court is taken" check.
-- The selection is remembered per device (`localStorage`), defaulting to the first place of the
-  provider that added the coach first.
+- The chosen place decides the courts offered, the start times offered (inside the place's opening
+  hours) and the "Every court is taken" check.
+- The last used place is remembered per device (`localStorage`) as the default for the next slot.
 - A pending "X added you" sits as a banner at the top of the coach app with Accept and Decline.
 - Clash rules stay as they are: a coach cannot be in two places at once (`coach_busy` is
   coach-wide); courts clash per court.

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
-import type { Move, Request, Release, Slot } from '../lib/types';
+import type { Move, Place, Request, Release, Slot } from '../lib/types';
 import { addDays, D, first, fmt, fmtDT, hm, short, timesFor, WD, WDL } from '../lib/util';
 import { anyCourtFree, courtFree, courtName, courtsAt, groupName, inRequest, isWork, nameOf, offState, peopleText, photoOf, placeOfCourt, reqsOn, requestsOnSlot, seatsTaken, slotLabel, slotsOn } from '../lib/derive';
 import { CourtsSheet } from '../ui/CourtsSheet';
@@ -10,7 +10,7 @@ import { Avatar, PickTitle, Sheet, SheetHead } from '../ui/kit';
 const baseMonday = (today: string) => { const wd = D(today).getDay(); return addDays(today, wd === 0 ? 1 : 1 - wd); };
 
 // Places the coach works at (active providers only); more than one means sessions carry a place tag.
-const myPlaces = (d: { places: { provider_id: string }[]; links: { status: string; provider_id: string }[] }) =>
+const myPlaces = (d: { places: Place[]; links: { status: string; provider_id: string }[] }): Place[] =>
   d.places.filter((p) => d.links.some((l) => l.status === 'active' && l.provider_id === p.provider_id));
 
 export function CoachCalendar() {
@@ -19,8 +19,6 @@ export function CoachCalendar() {
   const invites = d.links.filter((l) => l.status === 'invited');
   const providers = d.providers.filter((p) => active.includes(p.id));
   const providerId = place ? place.provider_id : providers[0]?.id || null;
-  const placesHere = d.places.filter((p) => p.provider_id === providerId);
-  const sessionsToday = (pid: string) => d.slots.filter((s) => s.day === today && placeOfCourt(d, s.court_id)?.id === pid).length;
   const pickProvider = (pid: string) => { const firstPlace = d.places.find((p) => p.provider_id === pid); if (firstPlace) setPlace(firstPlace.id); };
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const [off, setOff] = useState(0);
@@ -42,10 +40,7 @@ export function CoachCalendar() {
         <div>
           {providers.length > 1 && <PickTitle as="eyebrow" label="Provider" value={providerId} onChange={pickProvider}
             options={providers.map((p) => ({ id: p.id, name: p.name, detail: plural(d.places.filter((x) => x.provider_id === p.id).length, 'place') }))} />}
-          {placesHere.length > 1
-            ? <PickTitle label="Place" value={place?.id || null} onChange={setPlace}
-                options={placesHere.map((p) => ({ id: p.id, name: p.name, detail: `${plural(courtsAt(d, p.id).length, 'court')} · ${plural(sessionsToday(p.id), 'session')} today` }))} />
-            : <h2 className="h2">{placesHere.length === 1 && providers.length > 1 ? placesHere[0].name : 'Calendar'}</h2>}
+          <h2 className="h2">Calendar</h2>
           <p className="muted sub">Every week is different: tap a day's label to add it as a work day or remove it. Adding a slot also marks the day.</p>
         </div>
         <div className="tools" style={{ alignItems: 'center' }}>
@@ -173,17 +168,31 @@ function SlotRequestsSheet({ slot, onClose }: { slot: Slot; onClose: () => void 
 
 // Which court a confirmed off-calendar session goes on.
 function CourtSheet({ n, onPick, onClose }: { n: number; onPick: (cid: string) => Promise<void>; onClose: () => void }) {
-  const { d, place } = useApp();
-  const courts = courtsAt(d, place?.id || null);
+  const { d, place, setPlace } = useApp();
+  const places = myPlaces(d);
+  const [pl, setPl] = useState(place?.id || places[0]?.id || '');
+  const courts = courtsAt(d, pl || null);
   const [busy, setBusy] = useState(false);
-  const pick = async (cid: string) => { if (busy) return; setBusy(true); await onPick(cid); setBusy(false); };
+  const pick = async (cid: string) => { if (busy) return; setBusy(true); if (pl) setPlace(pl); await onPick(cid); setBusy(false); };
   return (
     <Sheet onClose={onClose} labelledBy="ct-h">
-      <SheetHead id="ct-h" eyebrow={n > 1 ? `${n} sessions` : 'Confirm'} title="Which court?" onClose={onClose} />
+      <SheetHead id="ct-h" eyebrow={n > 1 ? `${n} sessions` : 'Confirm'} title={places.length > 1 ? 'Where?' : 'Which court?'} onClose={onClose} />
+      {places.length > 1 && <PlacePick places={places} value={pl} onChange={setPl} />}
       <div className="pick">{courts.map((c) => <button key={c.id} type="button" disabled={busy} aria-pressed={c.id === d.coach.last_court_id} onClick={() => pick(c.id)}>{c.name}</button>)}</div>
       {!courts.length && <p className="empty">No courts set up yet.</p>}
-      {place && myPlaces(d).length > 1 && <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>At {place.name}. Change the place from the calendar heading.</p>}
     </Sheet>
+  );
+}
+
+// Place buttons, grouped by provider name when the coach works for more than one.
+function PlacePick({ places, value, onChange }: { places: Place[]; value: string; onChange: (id: string) => void }) {
+  const { d } = useApp();
+  const provs = [...new Set(places.map((p) => p.provider_id))];
+  const name = (pid: string) => d.providers.find((p) => p.id === pid)?.name || '';
+  return (
+    <div className="field"><span className="lbl">Place</span>
+      <div className="pick">{places.map((p) => <button key={p.id} type="button" aria-pressed={p.id === value} onClick={() => onChange(p.id)}>{provs.length > 1 ? `${name(p.provider_id)} · ${p.name}` : p.name}</button>)}</div>
+    </div>
   );
 }
 
@@ -202,21 +211,23 @@ function AssignSheet({ r, onClose }: { r: Request; onClose: () => void }) {
 }
 
 function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
-  const { d, run, place } = useApp();
+  const { d, run, place: lastPlace, setPlace } = useApp();
   const taken = slotsOn(d, day).map((s) => hm(s.start_time));
-  const courts = courtsAt(d, place?.id || null);
+  const places = myPlaces(d);
+  const [pl, setPl] = useState(lastPlace && places.some((p) => p.id === lastPlace.id) ? lastPlace.id : places[0]?.id || '');
+  const place = places.find((p) => p.id === pl) || null;
+  const courts = courtsAt(d, pl || null);
   const [len, setLen] = useState(String(d.coach.slot_len));
   const times = timesFor(place, Number(len));
+  const firstFree = (cs: typeof courts, t: string, l: number) => { const last = d.coach.last_court_id && cs.some((c) => c.id === d.coach.last_court_id) ? d.coach.last_court_id : null; const free = (id: string) => courtFree(d, id, day, t, l); return (last && free(last) ? last : cs.find((c) => free(c.id))?.id) || last || cs[0]?.id || ''; };
   const [time, setTime] = useState(times.find((t) => t >= '17:00' && !taken.includes(t)) || times[0] || '17:00');
   const [kind, setKind] = useState('private');
-  const [court, setCourt] = useState(() => {
-    const free = (id: string) => courtFree(d, id, day, time, d.coach.slot_len);
-    const last = d.coach.last_court_id && courts.some((c) => c.id === d.coach.last_court_id) ? d.coach.last_court_id : null;
-    return (last && free(last) ? last : courts.find((c) => free(c.id))?.id) || last || courts[0]?.id || '';
-  });
+  const [court, setCourt] = useState(() => firstFree(courts, time, d.coach.slot_len));
   const pickLen = (v: string) => { setLen(v); const tt = timesFor(place, Number(v)); if (!tt.includes(time)) setTime(tt[tt.length - 1] || time); };
+  const pickPlace = (id: string) => { setPl(id); const cs = courtsAt(d, id); const tt = timesFor(places.find((p) => p.id === id) || null, Number(len)); const t = tt.includes(time) ? time : tt[0] || time; setTime(t); setCourt(firstFree(cs, t, Number(len))); };
   async function save() {
     const priv = kind === 'private';
+    if (pl) setPlace(pl);   // remembered as the default for the next slot
     const ok = await run(async () => {
       const a = await supabase.from('slots').insert({ coach_id: d.coach.id, day, start_time: time, duration: Number(len), kind: priv ? 'private' : 'group', group_id: priv ? null : kind, status: priv ? 'draft' : 'booked', court_id: court || null });
       if (a.error) return a;
@@ -226,10 +237,11 @@ function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
   }
   return (
     <div className="dadd">
+      {places.length > 1 && <select aria-label="Place" value={pl} onChange={(e) => pickPlace(e.target.value)}>{places.map((p) => <option key={p.id} value={p.id}>{d.providers.length > 1 ? `${d.providers.find((x) => x.id === p.provider_id)?.name} · ` : ''}{p.name}</option>)}</select>}
       <select aria-label="Start time" value={time} onChange={(e) => setTime(e.target.value)}>{times.map((t) => { const free = !court || courtFree(d, court, day, t, Number(len)); return <option key={t} disabled={taken.includes(t) || !free}>{t}{free ? '' : ' · taken'}</option>; })}</select>
       <select aria-label="Length" value={len} onChange={(e) => pickLen(e.target.value)}>{['60', '90', '120'].map((v) => <option key={v} value={v}>{v} min</option>)}</select>
       <select aria-label="Court" value={court} onChange={(e) => setCourt(e.target.value)}>{courts.map((c) => { const free = courtFree(d, c.id, day, time, Number(len)); return <option key={c.id} value={c.id}>{c.name}{free ? '' : ' · taken'}</option>; })}</select>
-      {!anyCourtFree(d, day, time, Number(len), place?.id) && <span className="muted" style={{ fontSize: 12 }}>Every court is taken at {time}.</span>}
+      {!anyCourtFree(d, day, time, Number(len), pl || null) && <span className="muted" style={{ fontSize: 12 }}>Every court is taken at {time}.</span>}
       <select aria-label="Session type" value={kind} onChange={(e) => setKind(e.target.value)}>
         <option value="private">Private · players can request it</option>
         {d.groups.map((g) => <option key={g.id} value={g.id}>Group · {g.name}</option>)}
