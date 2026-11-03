@@ -13,6 +13,7 @@ import { GroupList, GroupPage } from './Groups';
 import { CoachCalendar } from './Calendar';
 import { AsksPage } from './Asks';
 import { CoachSettings } from './Settings';
+import { TournamentsPage } from '../shared/Tournaments';
 
 type CoachUI = { review: (q: ReviewQueue, onFinished?: () => void) => void; test: (pid: string, fromAdd?: boolean) => void };
 const UICtx = createContext<CoachUI>({ review: () => {}, test: () => {} });
@@ -79,6 +80,7 @@ export function CoachApp() {
         { to: '/groups', label: 'Groups', icon: 'groups' },
         { to: '/calendar', label: 'Calendar', icon: 'calendar', badge: ready + d.moves.length, alert: true },
         { to: '/asks', label: 'Asks', icon: 'asks', badge: openAsks(d).length },
+        { to: '/tournaments', label: 'Tournaments', icon: 'trophy' },
         { to: '/settings', label: 'Settings', icon: 'settings' },
       ]}>
         <Routes>
@@ -88,6 +90,7 @@ export function CoachApp() {
           <Route path="/groups/:id" element={<GroupPage />} />
           <Route path="/calendar" element={<CoachCalendar />} />
           <Route path="/asks" element={<AsksPage />} />
+          <Route path="/tournaments" element={<TournamentsPage />} />
           <Route path="/settings" element={<CoachSettings />} />
           <Route path="*" element={<Navigate to="/players" replace />} />
         </Routes>
