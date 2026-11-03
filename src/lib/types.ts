@@ -32,12 +32,14 @@ export type Request = {
   seats: number;                                // group: how many players in total (2 or 3)
   decline_reason: 'filled' | 'coach' | null;
 };
-export type NotifKind = 'confirmed' | 'filled' | 'invite' | 'invite_answer' | 'cancelled' | 'group_joined' | 'group_confirmed' | 'declined' | 'moved';
+export type NotifKind = 'confirmed' | 'filled' | 'invite' | 'invite_answer' | 'cancelled' | 'group_joined' | 'group_confirmed' | 'declined' | 'moved'
+  | 'tourney_invite' | 'tourney_answer' | 'tourney_dropped' | 'tourney_matches' | 'tourney_score' | 'tourney_result';
 export type Move = { id: string; slot_id: string; coach_id: string; to_day: string; to_time: string; to_court_id: string | null; status: 'open' | 'accepted' | 'declined' | 'cancelled'; note: string | null; created_at: string; answered_at: string | null };
 export type Notification = {
   id: string; player_id: string; kind: NotifKind; text: string; ref_kind: 'request' | 'slot' | null; ref_id: string | null;
   read_at: string | null; created_at: string;
 };
+// ref_kind also takes 'tournament' | 'entry' | 'match' from 0017; the UI only reads it for slots and requests
 export type RequestParty = { request_id: string; player_id: string; status: PartyStatus };
 export type Mood = 'great' | 'good' | 'tough';
 export type Review = {
@@ -54,7 +56,7 @@ export type Ask = { id: string; player_id: string; text: string; status: 'open' 
 export type TestDraft = { coach_id: string; player_id: string; scores: Record<string, number>; fed: Record<string, number>; pressure: Record<string, number>; updated_at: string };
 
 export type View = 'coach' | 'player' | 'desk';
-export type Provider = { id: string; name: string };
+export type Provider = { id: string; name: string; country?: string; city?: string | null };
 export type Place = { id: string; provider_id: string; name: string; timezone: string; open_time: string; close_time: string; position: number };
 export type ProviderCoach = { provider_id: string; coach_id: string; status: 'invited' | 'active' };
 export type Court = { id: string; name: string; place_id: string; position: number };
@@ -110,4 +112,21 @@ export type DeskData = {
   slotParty: SlotParty[];
   rentals: Rental[];
   moves: Move[];
+};
+
+// ---------- tournaments (0017) ----------
+export type Competitor = { id: string; user_id: string; tag: string; name: string; country: string; city: string | null; rating: number; matches_played: number; created_at: string };
+export type CompetitorCard = { id: string; tag: string; name: string; country: string; city: string | null; rating: number; matches_played: number };
+export type TournamentStatus = 'draft' | 'open' | 'closed' | 'generated' | 'finished';
+export type Tournament = {
+  id: string; provider_id: string; place_id: string; name: string; days: string[]; day_start: string; day_end: string; court_ids: string[];
+  match_minutes: number; sets_best_of: 1 | 3; games_per_set: number; tiebreak: boolean; registration_until: string; status: TournamentStatus; created_at: string;
+};
+export type Division = { id: string; tournament_id: string; name: string; position: number; min_rating: number; max_rating: number; max_pairs: number };
+export type EntryStatus = 'pending' | 'accepted' | 'declined' | 'expired' | 'withdrawn' | 'dropped';
+export type Entry = { id: string; division_id: string; p1: string; p2: string; status: EntryStatus; hold_until: string; created_at: string; answered_at: string | null };
+export type MatchStatus = 'scheduled' | 'reported' | 'confirmed' | 'walkover' | 'void';
+export type Match = {
+  id: string; tournament_id: string; division_id: string; round: number; entry_a: string; entry_b: string; court_id: string; day: string; start_time: string; duration: number;
+  status: MatchStatus; score: number[][] | null; winner: string | null; reported_by: string | null; confirmed_by: string | null; note: string | null;
 };
