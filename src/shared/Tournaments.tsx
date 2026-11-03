@@ -94,7 +94,7 @@ function TournamentCard({ td, t, reload }: { td: TData; t: Tournament; reload: (
         const n = entriesOf(td, d).length, why = eligibility(td, d);
         return (
           <div className="brow" key={d.id} style={{ padding: '6px 0' }}>
-            <span>{d.name} <span className="muted">· {d.min_rating}–{d.max_rating} points · {n} of {d.max_pairs} pairs</span></span>
+            <span>{d.name} <span className="muted">· {d.min_rating}–{d.max_rating} points · {n} of {d.max_pairs} pairs{td.me && td.me.rating > d.max_rating ? ' · needs a partner that brings your average under ' + d.max_rating : ''}</span></span>
             {mine && mine.division_id === d.id ? <span className="pill planned">{mine.status === 'pending' ? 'Waiting for your partner' : "You're in"}</span>
               : mine ? null
               : open ? (why ? <span className="muted" style={{ fontSize: 12.5 }}>{why}</span> : <button className="btn sm primary" onClick={() => setReg(d)}>Register</button>)
@@ -147,7 +147,7 @@ function MyEntries({ td, reload }: { td: TData; reload: () => Promise<void> }) {
   const me = td.me?.id; if (!me) return null;
   const mine = td.entries.filter((e) => (e.p1 === me || e.p2 === me) && (e.status === 'pending' || e.status === 'accepted'));
   if (!mine.length) return null;
-  const call = async (fn: string, args: Record<string, unknown>, ok: string) => { const r = await supabase.rpc(fn, args); if (r.error) toast(errMsg(r.error)); else { await reload(); toast(ok); } };
+  const call = async (fn: string, args: Record<string, unknown>, ok: string) => { const r = await supabase.rpc(fn, args); if (r.error) toast(errMsg(r.error)); else { await reload(); toast(r.data === 'expired' ? 'That invitation had already expired.' : ok); } };
   const tOf = (e: Entry) => { const d = td.divisions.find((x) => x.id === e.division_id); return { d, t: td.tournaments.find((x) => x.id === d?.tournament_id) }; };
   const hoursLeft = (e: Entry) => Math.max(0, Math.round((new Date(e.hold_until).getTime() - Date.now()) / 36e5));
   return (

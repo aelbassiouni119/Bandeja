@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useDesk } from '../lib/store';
-import { courtName, divisionsOf, entriesOf, entryById, fmtDays, pairName, placeName, useTournaments, type TData } from '../lib/tournaments';
+import { courtName, divisionsOf, entriesOf, entryById, fmtDays, pairName, placeName, toLocalInput, useTournaments, type TData } from '../lib/tournaments';
 import type { Division, Tournament } from '../lib/types';
 import { errMsg, fmt, fmtDT, hm, TIMES } from '../lib/util';
 import { Sheet, SheetHead, Switch } from '../ui/kit';
@@ -87,7 +87,7 @@ function TournamentSheet({ td, t, onClose, onSaved }: { td: TData; t?: Tournamen
   const [courts, setCourts] = useState<string[]>(t?.court_ids || courtsHere.map((c) => c.id));
   const [minutes, setMinutes] = useState(String(t?.match_minutes || 60));
   const [bestOf, setBestOf] = useState(String(t?.sets_best_of || 3)); const [games, setGames] = useState(String(t?.games_per_set || 6)); const [tb, setTb] = useState(t?.tiebreak ?? true);
-  const [until, setUntil] = useState(t ? t.registration_until.slice(0, 16) : '');
+  const [until, setUntil] = useState(t ? toLocalInput(t.registration_until) : '');
   const [divs, setDivs] = useState<DivDraft[]>(t ? divisionsOf(td, t).map((x) => ({ name: x.name, min: String(x.min_rating), max: String(x.max_rating), pairs: String(x.max_pairs) })) : [{ name: 'Division 1', min: '1100', max: '9999', pairs: '4' }, { name: 'Division 2', min: '0', max: '1100', pairs: '4' }]);
   const [busy, setBusy] = useState(false);
   const pickPlace = (id: string) => { setPlace(id); setCourts(d.courts.filter((c) => c.place_id === id).map((c) => c.id)); };

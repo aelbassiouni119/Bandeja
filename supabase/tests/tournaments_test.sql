@@ -282,3 +282,90 @@ select public.close_registration(:'t3');
 select public.generate_matches(:'t3');               -- ERROR: Not enough court time: 3 matches need 3 slots, there is 1. Add a day, a court or shorten the matches.
 select '4 tiny still closed, nothing scheduled' t, status, (select count(*) from matches where tournament_id = :'t3') as n from tournaments where id = :'t3';   -- closed | 0
 reset role;
+-- ---------------------------------------------------------------- 5. review fixes
+-- a partner from another country is refused; a late answer expires the entry (no raise-rollback); deadline respected by answer
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.create_tournament(:'prov_a', :'place_a1', 'Winter Cup', array[current_date+40], '09:00', '15:00', array[:'ca1'::uuid, :'ca2'::uuid], 60, 3, 6, true, now() + interval '7 days', '[{"name":"Open","min":0,"max":9999,"pairs":2}]') as t4 \gset
+select public.publish_tournament(:'t4');
+select id as div4 from divisions where tournament_id = :'t4' \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+select public.register_pair(:'div4', :'tag_paul');                 -- ERROR: Paul P plays in another country.
+select public.register_pair(:'div4', :'tag_nora') as e12 \gset
+reset role;
+update entries set hold_until = now() - interval '1 minute' where id = :'e12';
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select '5 late answer returns expired' t, public.answer_entry(:'e12', true);   -- expired
+reset role;
+select '5 entry really expired' t, status from entries where id = :'e12';      -- expired
+select '5 marco was told' t, count(*) from notifications where kind = 'tourney_dropped' and player_id = (select id from players where email = 'marco@x.ch');   -- 1
+-- tidy_entries from the client expires only what is due and only what I may see
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+select public.register_pair(:'div4', :'tag_nora') as e13 \gset
+select public.tidy_entries();
+select '5 tidy keeps a fresh invite' t, status from entries where id = :'e13';   -- pending
+reset role;
+-- the division lock: two pairs fill it, a third is refused even when the count was read before (sequential here; the lock is the point)
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select public.answer_entry(:'e13', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select public.register_pair(:'div4', :'tag_sven') as e14 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a6';
+select public.answer_entry(:'e14', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c7';
+select public.register_pair(:'div4', :'tag_c8');                   -- ERROR: Open is full.
+reset role;
+-- names for tournaments I may see but whose provider is not mine
+insert into auth.users (id,email,email_confirmed_at) values ('00000000-0000-0000-0000-0000000000e1','pia@x.ch',now());
+select public.add_venue_admin('zdesk@x.ch', 'Zpadel');
+select id as prov_z from providers where name = 'Zpadel' \gset
+insert into auth.users (id,email,email_confirmed_at) values ('00000000-0000-0000-0000-0000000000e0','zcoach@x.ch',now());
+reset request.jwt.claim.sub;
+select public.create_coach('zcoach@x.ch','Zed') as cz \gset
+update provider_coaches set provider_id = :'prov_z' where coach_id = :'cz';
+insert into players (coach_id,name,email,level,user_id) values (:'cz','Pia Z','pia@x.ch',3,'00000000-0000-0000-0000-0000000000e1');
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e1';
+select '5 pia sees CH tournaments' t, count(*) > 0 as ok from tournaments;
+select '5 pia reads no foreign providers directly' t, count(*) from providers where id = :'prov_a';   -- 0
+select '5 but gets their names' t, count(*) > 0 as ok from public.tournament_names() where kind = 'provider' and id = :'prov_a';
+select '5 and the courts' t, count(*) from public.tournament_names() where kind = 'court' and id in (:'ca1', :'ca2');   -- 2
+reset role;
+-- a draft at the other place is hidden from a place-tied admin
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.create_tournament(:'prov_a', :'place_a1', 'Secret draft', array[current_date+50], '09:00', '12:00', array[:'ca1'::uuid], 60, 1, 6, false, now() + interval '7 days', '[{"name":"D","min":0,"max":9999,"pairs":4}]') as t5 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d3';
+select '5 place admin sees no foreign draft' t, count(*) from tournaments where id = :'t5';   -- 0
+select public.publish_tournament(:'t5');                            -- ERROR: Not your tournament.
+select public.generate_matches(:'t5');                              -- ERROR: Not your tournament.
+reset role;
+-- pending entries left at generation are dropped and told
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.create_tournament(:'prov_a', :'place_a1', 'Spring', array[current_date+60], '09:00', '15:00', array[:'ca1'::uuid, :'ca2'::uuid], 60, 1, 6, false, now() + interval '7 days', '[{"name":"D","min":0,"max":9999,"pairs":4}]') as t6 \gset
+select public.publish_tournament(:'t6');
+select id as div6 from divisions where tournament_id = :'t6' \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select public.register_pair(:'div6', :'tag_c2') as e15 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
+select public.answer_entry(:'e15', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c3';
+select public.register_pair(:'div6', :'tag_c4') as e16 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c4';
+select public.answer_entry(:'e16', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c5';
+select public.register_pair(:'div6', :'tag_c6') as e17 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.close_registration(:'t6');
+select public.generate_matches(:'t6');
+select '5 unanswered invite dropped at generation' t, status from entries where id = :'e17';   -- dropped
+reset role;
+select '5 c5 was told' t, count(*) from notifications where kind = 'tourney_dropped' and player_id = (select id from players where email = 'c5@x.ch');   -- 1

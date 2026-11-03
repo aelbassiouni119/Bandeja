@@ -22,17 +22,20 @@ async function rows<T>(q: PromiseLike<{ data: unknown; error: unknown }>, fallba
   return (data ?? fallback) as T;
 }
 
+type NameRow = { kind: 'provider' | 'place' | 'court'; id: string; name: string; parent: string | null };
 export async function loadTournaments(): Promise<TData> {
-  const [meRows, tournaments, divisions, entries, matches, providers, places, courts] = await Promise.all([
+  await supabase.rpc('tidy_entries');   // invitations past their 48 hours are dropped before we read
+  const [meRows, tournaments, divisions, entries, matches, names] = await Promise.all([
     rows<Competitor[]>(supabase.from('competitors').select('*').limit(1), []),
     rows<Tournament[]>(supabase.from('tournaments').select('*'), []),
     rows<Division[]>(supabase.from('divisions').select('*').order('position'), []),
     rows<Entry[]>(supabase.from('entries').select('*'), []),
     rows<Match[]>(supabase.from('matches').select('*').order('day').order('start_time'), []),
-    rows<Provider[]>(supabase.from('providers').select('id,name,country,city'), []),
-    rows<Place[]>(supabase.from('places').select('*'), []),
-    rows<{ id: string; name: string; place_id: string }[]>(supabase.from('courts').select('id,name,place_id'), []),
+    rows<NameRow[]>(supabase.rpc('tournament_names'), []),   // providers, places and courts behind the tournaments I may see
   ]);
+  const providers: Provider[] = names.filter((n) => n.kind === 'provider').map((n) => ({ id: n.id, name: n.name }));
+  const places = names.filter((n) => n.kind === 'place').map((n) => ({ id: n.id, name: n.name, provider_id: n.parent || '' } as Place));
+  const courts = names.filter((n) => n.kind === 'court').map((n) => ({ id: n.id, name: n.name, place_id: n.parent || '' }));
   const ids = [...new Set(entries.flatMap((e) => [e.p1, e.p2]))];
   const cardRows = ids.length ? await rows<CompetitorCard[]>(supabase.from('competitor_cards').select('*').in('id', ids), []) : [];
   const me = meRows[0] ? { ...meRows[0], rating: Number(meRows[0].rating) } : null;
@@ -75,13 +78,17 @@ export const providerName = (td: TData, t: Tournament) => td.providers.find((p) 
 export const courtName = (td: TData, id: string) => td.courts.find((c) => c.id === id)?.name || 'Court';
 export const regOpen = (t: Tournament) => t.status === 'open' && new Date(t.registration_until).getTime() > Date.now();
 // why I can't enter a division, or nothing when I can (partner rating known or not)
+// Without a partner only the floor and the room count; the ceiling is on the pair's average, so it waits for the partner.
 export function eligibility(td: TData, div: Division, partnerRating?: number): string | null {
   const me = td.me; if (!me) return 'Get your player ID first.';
   if (me.rating < div.min_rating) return `You need ${div.min_rating} points for ${div.name}.`;
-  if (partnerRating !== undefined && partnerRating < div.min_rating) return `Your partner needs ${div.min_rating} points for ${div.name}.`;
-  const avg = partnerRating === undefined ? me.rating : (me.rating + partnerRating) / 2;
-  if (avg > div.max_rating) return partnerRating === undefined ? `Your rating is above ${div.max_rating}. Pick a higher division.` : `Together you are above ${div.max_rating}. Pick a higher division.`;
+  if (partnerRating !== undefined) {
+    if (partnerRating < div.min_rating) return `Your partner needs ${div.min_rating} points for ${div.name}.`;
+    if ((me.rating + partnerRating) / 2 > div.max_rating) return `Together you are above ${div.max_rating}. Pick a higher division.`;
+  }
   if (entriesOf(td, div).length >= div.max_pairs) return `${div.name} is full.`;
   return null;
 }
+// a timestamp as the value of a datetime-local input, in the browser's time zone
+export const toLocalInput = (ts: string) => { const d = new Date(ts); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
 export const fmtDays = (days: string[], fmt: (s: string) => string) => (days.length === 1 ? fmt(days[0]) : `${fmt(days[0])} – ${fmt(days[days.length - 1])}`);

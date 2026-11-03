@@ -482,3 +482,167 @@ begin
     end if;
   end loop;
 end $$;
+
+-- ---------------------------------------------------------------- E. review fixes
+-- names of the providers, places and courts behind the tournaments I may see (their rows themselves stay private)
+create or replace function public.tournament_names() returns table (kind text, id uuid, name text, parent uuid)
+language sql stable security definer set search_path = public as $$
+  with v as (select * from tournaments where id in (select public.visible_tournament_ids()))
+  select 'provider', p.id, p.name, null::uuid from providers p where p.id in (select provider_id from v)
+  union all select 'place', pl.id, pl.name, pl.provider_id from places pl where pl.id in (select place_id from v)
+  union all select 'court', c.id, c.name, c.place_id from courts c where c.id in (select unnest(court_ids) from v)
+$$;
+-- expire what is due in the tournaments I may see; safe to call from the client on load
+create or replace function public.tidy_entries() returns void
+language plpgsql security definer set search_path = public as $$
+declare tid uuid;
+begin
+  for tid in select id from tournaments where status in ('open','closed') and id in (select public.visible_tournament_ids()) loop
+    perform public.expire_entries(tid);
+  end loop;
+end $$;
+revoke execute on function public.expire_entries(uuid) from public, anon, authenticated;
+revoke execute on function public.tournament_names(), public.tidy_entries() from public, anon;
+grant execute on function public.tournament_names(), public.tidy_entries() to authenticated;
+
+-- register_pair: partner must be in the provider's country; the division row is locked so a race can't overfill it
+create or replace function public.register_pair(p_division uuid, p_partner_tag text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare me uuid; partner competitors; d divisions; t tournaments; mine competitors; eid uuid; taken int; ctry text;
+begin
+  me := public.ensure_competitor();
+  select * into mine from competitors where id = me;
+  select * into d from divisions where id = p_division for update;
+  if d.id is null then raise exception 'That division no longer exists.'; end if;
+  select * into t from tournaments where id = d.tournament_id;
+  select country into ctry from providers where id = t.provider_id;
+  if t.status <> 'open' or t.registration_until <= now() or ctry not in (select public.my_countries()) then
+    raise exception 'Registration is closed.';
+  end if;
+  perform public.expire_entries(t.id);
+  select * into partner from competitors where tag = upper(trim(coalesce(p_partner_tag, '')));
+  if partner.id is null then raise exception 'No player with that ID.'; end if;
+  if partner.id = me then raise exception 'Pick someone else as your partner.'; end if;
+  if partner.country <> ctry then raise exception '% plays in another country.', partner.name; end if;
+  if exists (select 1 from entries e join divisions x on x.id = e.division_id where x.tournament_id = t.id and e.status in ('pending','accepted') and (e.p1 = me or e.p2 = me)) then
+    raise exception 'You are already in this tournament.';
+  end if;
+  if exists (select 1 from entries e join divisions x on x.id = e.division_id where x.tournament_id = t.id and e.status in ('pending','accepted') and (e.p1 = partner.id or e.p2 = partner.id)) then
+    raise exception '% is already in this tournament.', partner.name;
+  end if;
+  if mine.rating < d.min_rating then raise exception 'You need % points for %.', d.min_rating, d.name; end if;
+  if partner.rating < d.min_rating then raise exception '% needs % points for %.', partner.name, d.min_rating, d.name; end if;
+  if (mine.rating + partner.rating) / 2 > d.max_rating then raise exception 'Your rating is above %. Pick a higher division.', d.max_rating; end if;
+  select count(*) into taken from entries where division_id = d.id and status in ('pending','accepted');
+  if taken >= d.max_pairs then raise exception '% is full.', d.name; end if;
+  insert into entries (division_id, p1, p2) values (d.id, me, partner.id) returning id into eid;
+  perform public.notify_competitor(partner.id, 'tourney_invite', mine.name || ' wants to play ' || t.name || ' (' || d.name || ') with you. Answer within 48 hours.', 'entry', eid);
+  return eid;
+end $$;
+
+-- answer_entry: a late answer expires the entry for good (and tells p1) instead of raising and rolling back; the deadline counts
+drop function public.answer_entry(uuid, boolean);
+create or replace function public.answer_entry(p_entry uuid, p_accept boolean) returns text
+language plpgsql security definer set search_path = public as $$
+declare e entries; me uuid; t tournaments; d divisions;
+begin
+  me := public.ensure_competitor();
+  select * into e from entries where id = p_entry for update;
+  if e.id is null or e.p2 <> me then raise exception 'Only the invited partner can answer.'; end if;
+  select * into d from divisions where id = e.division_id for update; select * into t from tournaments where id = d.tournament_id;
+  if e.status = 'pending' and (e.hold_until < now() or t.status <> 'open' or t.registration_until <= now()) then
+    update entries set status = 'expired', answered_at = now() where id = e.id;
+    perform public.notify_competitor(e.p1, 'tourney_dropped', (select name from competitors where id = e.p2) || ' did not answer in time for ' || t.name || '. Register again with someone else.', 'tournament', t.id);
+    return 'expired';
+  end if;
+  if e.status <> 'pending' then raise exception 'That invitation was already answered.'; end if;
+  update entries set status = case when p_accept then 'accepted' else 'declined' end, answered_at = now() where id = e.id;
+  perform public.notify_competitor(e.p1, 'tourney_answer', (select name from competitors where id = me) || case when p_accept then ' is in: you play ' || t.name || ' (' || d.name || ') together.' else ' said no to ' || t.name || '. Register again with someone else.' end, 'entry', e.id);
+  return case when p_accept then 'accepted' else 'declined' end;
+end $$;
+revoke execute on function public.answer_entry(uuid, boolean) from public, anon;
+grant execute on function public.answer_entry(uuid, boolean) to authenticated;
+
+-- generation: pending invitations are dropped (with a notice), the temp table is recreated, the message is honest
+create or replace function public.generate_matches(p_tournament uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare t tournaments; d divisions; ids uuid[]; n int; r int; i int; home uuid; away uuid; dropped record;
+        total int := 0; placed int := 0; slots int := 0; dy date; tm time; ct uuid; pick tid; k int;
+begin
+  select * into t from tournaments where id = p_tournament and place_id in (select public.my_place_ids()) for update;
+  if t.id is null then raise exception 'Not your tournament.'; end if;
+  if t.status = 'open' and t.registration_until <= now() then update tournaments set status = 'closed' where id = t.id; t.status := 'closed'; end if;
+  if t.status <> 'closed' then raise exception 'Close registration first.'; end if;
+  perform public.expire_entries(t.id);
+  for dropped in select e.* from entries e join divisions dv on dv.id = e.division_id where dv.tournament_id = t.id and e.status = 'pending' loop
+    update entries set status = 'dropped', answered_at = now() where id = dropped.id;
+    perform public.notify_competitor(dropped.p1, 'tourney_dropped', (select name from competitors where id = dropped.p2) || ' had not answered when the matches were set for ' || t.name || '.', 'tournament', t.id);
+  end loop;
+  drop table if exists draw;
+  create temp table draw (division_id uuid, round int, ea uuid, eb uuid, day date, start_time time, court_id uuid) on commit drop;
+  for d in select * from divisions where tournament_id = t.id order by position loop
+    ids := array(select id from entries where division_id = d.id and status = 'accepted' order by created_at);
+    n := cardinality(ids);
+    if n < 2 then
+      for dropped in select * from entries where division_id = d.id and status = 'accepted' loop
+        update entries set status = 'dropped', answered_at = now() where id = dropped.id;
+        perform public.notify_competitor(dropped.p1, 'tourney_dropped', d.name || ' at ' || t.name || ' did not get enough pairs and was cancelled.', 'tournament', t.id);
+        perform public.notify_competitor(dropped.p2, 'tourney_dropped', d.name || ' at ' || t.name || ' did not get enough pairs and was cancelled.', 'tournament', t.id);
+      end loop;
+      continue;
+    end if;
+    if n % 2 = 1 then ids := ids || null::uuid; n := n + 1; end if;
+    for r in 1..n-1 loop
+      for i in 1..n/2 loop
+        home := ids[i]; away := ids[n + 1 - i];
+        if home is not null and away is not null then
+          insert into draw (division_id, round, ea, eb) values (d.id, r, home, away); total := total + 1;
+        end if;
+      end loop;
+      ids := ids[1:1] || ids[n:n] || ids[2:n-1];
+    end loop;
+  end loop;
+  if total = 0 then raise exception 'No division has two pairs.'; end if;
+  foreach dy in array t.days loop
+    tm := t.day_start;
+    while tm::interval + make_interval(mins => t.match_minutes) <= t.day_end::interval loop
+      foreach ct in array t.court_ids loop
+        if public.court_busy(ct, dy, tm, t.match_minutes, null, null) is null then
+          slots := slots + 1;
+          select dr.ctid into pick from draw dr
+            where dr.day is null
+              and not exists (select 1 from draw x where x.day = dy and x.start_time = tm and (x.ea in (dr.ea, dr.eb) or x.eb in (dr.ea, dr.eb)))
+            order by dr.round, dr.division_id limit 1;
+          if pick is not null then
+            update draw set day = dy, start_time = tm, court_id = ct where ctid = pick;
+            placed := placed + 1;
+          end if;
+        end if;
+      end loop;
+      tm := tm + make_interval(mins => t.match_minutes);
+    end loop;
+  end loop;
+  if placed < total then
+    if slots < total then
+      raise exception 'Not enough court time: % matches need % slots, there is %. Add a day, a court or shorten the matches.', total, total, slots;
+    else
+      raise exception 'Not enough court time: % of % matches do not fit without a pair playing twice at once. Add time or a day.', total - placed, total;
+    end if;
+  end if;
+  insert into matches (tournament_id, division_id, round, entry_a, entry_b, court_id, day, start_time, duration)
+    select t.id, division_id, round, ea, eb, court_id, day, start_time, t.match_minutes from draw;
+  insert into tournament_blocks (tournament_id, match_id, court_id, day, start_time, duration)
+    select t.id, m.id, m.court_id, m.day, m.start_time, m.duration from matches m where m.tournament_id = t.id;
+  update tournaments set status = 'generated' where id = t.id;
+  select count(*) into k from (
+    select public.notify_competitor(x, 'tourney_matches', 'Your matches for ' || t.name || ' are set. See the Tournaments tab.', 'tournament', t.id)
+    from (select distinct unnest(array[e.p1, e.p2]) x from entries e join divisions dv on dv.id = e.division_id where dv.tournament_id = t.id and e.status = 'accepted') p) q;
+  return total;
+end $$;
+
+-- the entries policy: one call per query, not one per row
+drop policy entries_read on public.entries;
+create policy entries_read on public.entries for select to authenticated using (
+  p1 = (select public.my_competitor_id()) or p2 = (select public.my_competitor_id())
+  or division_id in (select d.id from divisions d where d.tournament_id in (select public.desk_tournament_ids()))
+  or (status = 'accepted' and division_id in (select d.id from divisions d where d.tournament_id in (select public.visible_tournament_ids()))));
