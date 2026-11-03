@@ -369,3 +369,45 @@ select public.generate_matches(:'t6');
 select '5 unanswered invite dropped at generation' t, status from entries where id = :'e17';   -- dropped
 reset role;
 select '5 c5 was told' t, count(*) from notifications where kind = 'tourney_dropped' and player_id = (select id from players where email = 'c5@x.ch');   -- 1
+-- ---------------------------------------------------------------- 6. invitations never block anyone
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.create_tournament(:'prov_a', :'place_a1', 'Summer', array[current_date+70], '09:00', '15:00', array[:'ca1'::uuid, :'ca2'::uuid], 60, 1, 6, false, now() + interval '7 days', '[{"name":"D","min":0,"max":9999,"pairs":2}]') as t7 \gset
+select public.publish_tournament(:'t7');
+select id as div7 from divisions where tournament_id = :'t7' \gset
+reset role;
+-- c1 and c3 both invite Lena; Lena registers her own pair with Nora anyway, which declines both invites
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select public.register_pair(:'div7', :'tag_lena') as e18 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c3';
+select public.register_pair(:'div7', :'tag_lena') as e19 \gset
+reset role;
+select '6 two invites to lena' t, count(*) from entries where division_id = :'div7' and p2 = :'lena' and status = 'pending';   -- 2
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.register_pair(:'div7', :'tag_nora') as e20 \gset
+reset role;
+select '6 lenas own pair pending' t, status from entries where id = :'e20';                                   -- pending
+select '6 both invites declined' t, count(*) from entries where id in (:'e18', :'e19') and status = 'declined';   -- 2
+-- pending invites do not fill a division: c5 invites c6 and c7 invites c8 (2 pending) while Lena+Nora is pending too
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c5';
+select public.register_pair(:'div7', :'tag_c6') as e21 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c7';
+select public.register_pair(:'div7', :'tag_c8') as e22 \gset
+reset role;
+select '6 three pending, none blocked' t, count(*) from entries where division_id = :'div7' and status = 'pending';   -- 3
+-- the first two to accept take the spots; the third is told it is full
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select '6 nora accepts' t, public.answer_entry(:'e20', true);   -- accepted
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c6';
+select '6 c6 accepts' t, public.answer_entry(:'e21', true);     -- accepted
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c8';
+select '6 c8 too late' t, public.answer_entry(:'e22', true);    -- full
+reset role;
+select '6 late pair declined' t, status from entries where id = :'e22';   -- declined
+-- a player with a pending invite can still be invited by someone else, and an accepted player cannot
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select public.register_pair(:'div7', :'tag_nora');              -- ERROR: Nora F is already in this tournament.
+reset role;

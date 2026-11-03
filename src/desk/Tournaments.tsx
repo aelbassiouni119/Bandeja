@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useDesk } from '../lib/store';
-import { courtName, divisionsOf, entriesOf, entryById, fmtDays, pairName, placeName, toLocalInput, useTournaments, type TData } from '../lib/tournaments';
+import { courtName, divisionsOf, entriesOf, entryById, fmtDays, pairName, pendingOf, placeName, toLocalInput, useTournaments, type TData } from '../lib/tournaments';
 import type { Division, Tournament } from '../lib/types';
 import { errMsg, fmt, fmtDT, hm, TIMES } from '../lib/util';
 import { Sheet, SheetHead, Switch } from '../ui/kit';
@@ -66,11 +66,11 @@ function TournamentPanel({ td, t, reload, onEdit }: { td: TData; t: Tournament; 
 }
 
 function DivisionRows({ td, dv }: { td: TData; dv: Division }) {
-  const es = entriesOf(td, dv);
+  const es = entriesOf(td, dv).concat(pendingOf(td, dv));
   const avg = (p1: string, p2: string) => Math.round(((td.cards[p1]?.rating || 0) + (td.cards[p2]?.rating || 0)) / 2);
   return (
     <div style={{ marginTop: 8 }}>
-      <div className="brow" style={{ padding: '4px 0' }}><b>{dv.name}</b><span className="muted" style={{ fontSize: 13 }}>{dv.min_rating}–{dv.max_rating} points · {es.filter((e) => e.status === 'accepted').length} of {dv.max_pairs} pairs{es.some((e) => e.status === 'pending') ? ` · ${es.filter((e) => e.status === 'pending').length} waiting for a partner` : ''}</span></div>
+      <div className="brow" style={{ padding: '4px 0' }}><b>{dv.name}</b><span className="muted" style={{ fontSize: 13 }}>{dv.min_rating}–{dv.max_rating} points · {entriesOf(td, dv).length} of {dv.max_pairs} pairs{pendingOf(td, dv).length ? ` · ${pendingOf(td, dv).length} waiting for a partner` : ''}</span></div>
       {es.map((e) => <div className="muted" key={e.id} style={{ fontSize: 13, padding: '2px 0' }}>{pairName(td, e)} <span className="num">{avg(e.p1, e.p2)}</span>{e.status === 'pending' ? ' · partner not answered yet' : ''}</div>)}
     </div>
   );

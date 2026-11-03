@@ -136,7 +136,7 @@ function RegisterSheet({ td, t, d, onClose, onDone }: { td: TData; t: Tournament
           {why && <p className="err" style={{ marginTop: 6 }}>{why}</p>}
         </div>
       )}
-      <p className="muted" style={{ margin: 0, fontSize: 13 }}>{d.name}: {d.min_rating}–{d.max_rating} points. Each of you needs the floor; your average must be under the ceiling. Your partner gets a notice and has 48 hours to accept, or the entry is dropped.</p>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>{d.name}: {d.min_rating}–{d.max_rating} points. Each of you needs the floor; your average must be under the ceiling. Your partner gets a notice and has 48 hours to accept. Spots go to the first pairs that accept.</p>
       <div className="sheet-foot"><div className="r"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !partner || partner === 'none' || !!why} onClick={go}>Send invitation</button></div></div>
     </Sheet>
   );
@@ -147,7 +147,7 @@ function MyEntries({ td, reload }: { td: TData; reload: () => Promise<void> }) {
   const me = td.me?.id; if (!me) return null;
   const mine = td.entries.filter((e) => (e.p1 === me || e.p2 === me) && (e.status === 'pending' || e.status === 'accepted'));
   if (!mine.length) return null;
-  const call = async (fn: string, args: Record<string, unknown>, ok: string) => { const r = await supabase.rpc(fn, args); if (r.error) toast(errMsg(r.error)); else { await reload(); toast(r.data === 'expired' ? 'That invitation had already expired.' : ok); } };
+  const call = async (fn: string, args: Record<string, unknown>, ok: string) => { const r = await supabase.rpc(fn, args); if (r.error) toast(errMsg(r.error)); else { await reload(); toast(r.data === 'expired' ? 'That invitation had already expired.' : r.data === 'full' ? 'Too late, that division filled up first.' : ok); } };
   const tOf = (e: Entry) => { const d = td.divisions.find((x) => x.id === e.division_id); return { d, t: td.tournaments.find((x) => x.id === d?.tournament_id) }; };
   const hoursLeft = (e: Entry) => Math.max(0, Math.round((new Date(e.hold_until).getTime() - Date.now()) / 36e5));
   return (

@@ -646,3 +646,94 @@ create policy entries_read on public.entries for select to authenticated using (
   p1 = (select public.my_competitor_id()) or p2 = (select public.my_competitor_id())
   or division_id in (select d.id from divisions d where d.tournament_id in (select public.desk_tournament_ids()))
   or (status = 'accepted' and division_id in (select d.id from divisions d where d.tournament_id in (select public.visible_tournament_ids()))));
+
+-- ---------------------------------------------------------------- F. invitations never block anyone
+-- An invitation only becomes binding when accepted. Until then it neither counts for the division nor stops the
+-- invited player from registering with someone else or accepting another invite; whichever they take declines the rest.
+-- So a division can have more pending pairs than spots, and accepting checks the room: first to accept, first in.
+create or replace function public.decline_other_invites(p_tournament uuid, p_player uuid, p_keep uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare e record;
+begin
+  for e in select en.* from entries en join divisions d on d.id = en.division_id
+           where d.tournament_id = p_tournament and en.status = 'pending' and en.p2 = p_player and en.id <> p_keep loop
+    update entries set status = 'declined', answered_at = now() where id = e.id;
+    perform public.notify_competitor(e.p1, 'tourney_answer', (select name from competitors where id = p_player) || ' is playing with someone else. Register again with another partner.', 'entry', e.id);
+  end loop;
+end $$;
+revoke execute on function public.decline_other_invites(uuid, uuid, uuid) from public, anon, authenticated;
+
+create or replace function public.register_pair(p_division uuid, p_partner_tag text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare me uuid; partner competitors; d divisions; t tournaments; mine competitors; eid uuid; taken int; ctry text;
+begin
+  me := public.ensure_competitor();
+  select * into mine from competitors where id = me;
+  select * into d from divisions where id = p_division for update;
+  if d.id is null then raise exception 'That division no longer exists.'; end if;
+  select * into t from tournaments where id = d.tournament_id;
+  select country into ctry from providers where id = t.provider_id;
+  if t.status <> 'open' or t.registration_until <= now() or ctry not in (select public.my_countries()) then
+    raise exception 'Registration is closed.';
+  end if;
+  perform public.expire_entries(t.id);
+  select * into partner from competitors where tag = upper(trim(coalesce(p_partner_tag, '')));
+  if partner.id is null then raise exception 'No player with that ID.'; end if;
+  if partner.id = me then raise exception 'Pick someone else as your partner.'; end if;
+  if partner.country <> ctry then raise exception '% plays in another country.', partner.name; end if;
+  -- what binds: an accepted pair, or a pair I registered myself and that is still waiting
+  if exists (select 1 from entries e join divisions x on x.id = e.division_id where x.tournament_id = t.id
+             and ((e.status = 'accepted' and (e.p1 = me or e.p2 = me)) or (e.status = 'pending' and e.p1 = me))) then
+    raise exception 'You are already in this tournament.';
+  end if;
+  if exists (select 1 from entries e join divisions x on x.id = e.division_id where x.tournament_id = t.id
+             and ((e.status = 'accepted' and (e.p1 = partner.id or e.p2 = partner.id)) or (e.status = 'pending' and e.p1 = partner.id))) then
+    raise exception '% is already in this tournament.', partner.name;
+  end if;
+  if mine.rating < d.min_rating then raise exception 'You need % points for %.', d.min_rating, d.name; end if;
+  if partner.rating < d.min_rating then raise exception '% needs % points for %.', partner.name, d.min_rating, d.name; end if;
+  if (mine.rating + partner.rating) / 2 > d.max_rating then raise exception 'Your rating is above %. Pick a higher division.', d.max_rating; end if;
+  select count(*) into taken from entries where division_id = d.id and status = 'accepted';
+  if taken >= d.max_pairs then raise exception '% is full.', d.name; end if;
+  insert into entries (division_id, p1, p2) values (d.id, me, partner.id) returning id into eid;
+  perform public.decline_other_invites(t.id, me, eid);   -- my own pair beats invitations sent to me
+  perform public.notify_competitor(partner.id, 'tourney_invite', mine.name || ' wants to play ' || t.name || ' (' || d.name || ') with you. Answer within 48 hours.', 'entry', eid);
+  return eid;
+end $$;
+
+create or replace function public.answer_entry(p_entry uuid, p_accept boolean) returns text
+language plpgsql security definer set search_path = public as $$
+declare e entries; me uuid; t tournaments; d divisions; taken int;
+begin
+  me := public.ensure_competitor();
+  select * into e from entries where id = p_entry for update;
+  if e.id is null or e.p2 <> me then raise exception 'Only the invited partner can answer.'; end if;
+  select * into d from divisions where id = e.division_id for update; select * into t from tournaments where id = d.tournament_id;
+  if e.status = 'pending' and (e.hold_until < now() or t.status <> 'open' or t.registration_until <= now()) then
+    update entries set status = 'expired', answered_at = now() where id = e.id;
+    perform public.notify_competitor(e.p1, 'tourney_dropped', (select name from competitors where id = e.p2) || ' did not answer in time for ' || t.name || '. Register again with someone else.', 'tournament', t.id);
+    return 'expired';
+  end if;
+  if e.status <> 'pending' then raise exception 'That invitation was already answered.'; end if;
+  if not p_accept then
+    update entries set status = 'declined', answered_at = now() where id = e.id;
+    perform public.notify_competitor(e.p1, 'tourney_answer', (select name from competitors where id = me) || ' said no to ' || t.name || '. Register again with someone else.', 'entry', e.id);
+    return 'declined';
+  end if;
+  if exists (select 1 from entries x join divisions dv on dv.id = x.division_id where dv.tournament_id = t.id and x.status = 'accepted' and (x.p1 = me or x.p2 = me)) then
+    raise exception 'You are already in this tournament.';
+  end if;
+  select count(*) into taken from entries where division_id = d.id and status = 'accepted';
+  if taken >= d.max_pairs then
+    update entries set status = 'declined', answered_at = now() where id = e.id;
+    perform public.notify_competitor(e.p1, 'tourney_dropped', d.name || ' at ' || t.name || ' filled up before ' || (select name from competitors where id = me) || ' answered.', 'tournament', t.id);
+    return 'full';
+  end if;
+  update entries set status = 'accepted', answered_at = now() where id = e.id;
+  perform public.decline_other_invites(t.id, me, e.id);
+  -- my own waiting pair, if any, gives way to the one I just accepted
+  update entries set status = 'withdrawn', answered_at = now() where p1 = me and status = 'pending' and id <> e.id
+    and division_id in (select id from divisions where tournament_id = t.id);
+  perform public.notify_competitor(e.p1, 'tourney_answer', (select name from competitors where id = me) || ' is in: you play ' || t.name || ' (' || d.name || ') together.', 'entry', e.id);
+  return 'accepted';
+end $$;

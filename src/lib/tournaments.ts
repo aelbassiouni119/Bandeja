@@ -63,7 +63,9 @@ export function useTournaments() {
 
 // ---------- helpers ----------
 export const divisionsOf = (td: TData, t: Tournament) => td.divisions.filter((d) => d.tournament_id === t.id).sort((a, b) => a.position - b.position);
-export const entriesOf = (td: TData, div: Division) => td.entries.filter((e) => e.division_id === div.id && (e.status === 'accepted' || e.status === 'pending'));
+// pairs that count for the division: accepted ones (an invitation binds nobody until it is accepted)
+export const entriesOf = (td: TData, div: Division) => td.entries.filter((e) => e.division_id === div.id && e.status === 'accepted');
+export const pendingOf = (td: TData, div: Division) => td.entries.filter((e) => e.division_id === div.id && e.status === 'pending');
 export const nameOf = (td: TData, cid: string) => td.cards[cid]?.name || 'Player';
 export const firstOf = (td: TData, cid: string) => nameOf(td, cid).split(/\s+/)[0];
 export const pairName = (td: TData, e: Entry | undefined) => (e ? `${firstOf(td, e.p1)} & ${firstOf(td, e.p2)}` : '?');
