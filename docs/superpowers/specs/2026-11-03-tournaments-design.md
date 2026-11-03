@@ -53,8 +53,9 @@ At tournament close the app sums each player's changes over their matches, write
 player per match (before, after, delta, match id) and updates `competitors.rating` and `matches_played`.
 Ratings are rounded to integers for display, stored as numeric.
 
-Seeding from the level test: `rating = 1000 + (level − 3) × 150`, clamped to 700–1500 (level 1 → 700,
-level 3 → 1000, level 5 → 1300). The latest `players.level` at profile creation is used.
+Seeding from the level test: `rating = 1000 + (level − 3) × 150`, no cap (level 1 → 700, level 3 → 1000,
+level 5 → 1300, level 7 → 1600). The latest `players.level` at profile creation is used. Ratings are never
+capped or floored afterwards either; they move only by match results.
 
 ## What people see
 
