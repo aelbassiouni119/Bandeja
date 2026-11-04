@@ -215,11 +215,13 @@ export function ScoreSheet({ td, m, onClose, onDone, desk }: { td: TData; m: Mat
   const mine = desk ? m.entry_a : pairOfMe(td, m) || m.entry_a;
   const other = mine === m.entry_a ? m.entry_b : m.entry_a;
   const [sets, setSets] = useState<[number, number][]>(((m.score || []).map((s) => (mine === m.entry_a ? [s[0], s[1]] : [s[1], s[0]]) as [number, number]).concat([[0, 0], [0, 0], [0, 0]])).slice(0, 3));
+  const [third, setThird] = useState((m.score?.length || 0) === 3);
   const [busy, setBusy] = useState(false);
   if (!t) return null;
   const g = t.games_per_set;
   const won = (i: number) => (sets[i][0] > sets[i][1] ? 0 : sets[i][1] > sets[i][0] ? 1 : -1);
-  const shown = t.sets_best_of === 1 ? 1 : won(0) >= 0 && won(1) >= 0 && won(0) !== won(1) ? 3 : 2;
+  const split = won(0) >= 0 && won(1) >= 0 && won(0) !== won(1);   // one set each: a deciding set is needed
+  const shown = t.sets_best_of === 1 ? 1 : split || third ? 3 : 2;
   const set = (i: number, k: 0 | 1, v: number) => setSets(sets.map((s, j) => (j === i ? (k === 0 ? [v, s[1]] : [s[0], v]) : s)) as [number, number][]);
   const save = async () => {
     if (busy) return; setBusy(true);
@@ -240,6 +242,9 @@ export function ScoreSheet({ td, m, onClose, onDone, desk }: { td: TData; m: Mat
           <Stepper label={themName} value={s[1]} min={0} max={i === 2 ? 20 : t.tiebreak ? g + 1 : g + 8} onChange={(v) => set(i, 1, v)} />
         </div>
       ))}
+      {t.sets_best_of === 3 && shown === 2 && <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setThird(true)}>+ Add a deciding set</button>}
+      {t.sets_best_of === 3 && shown === 3 && !split && <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => { setThird(false); setSets(sets.map((x, j) => (j === 2 ? [0, 0] : x)) as [number, number][]); }}>Remove the third set</button>}
+      {split && <p className="muted" style={{ margin: 0, fontSize: 13 }}>One set each, so the third set decides. Enter it as a full set or a super tie-break to 10.</p>}
       <p className="muted" style={{ margin: 0, fontSize: 13 }}>A set ends at {g} games with two clear{t.tiebreak ? `, or ${g + 1}–${g} with the tie-break` : ', or goes on until one pair is two games ahead'}. A deciding third set can be a super tie-break to 10.{desk ? '' : ' The other pair gets a notice to confirm. Points move when the desk closes the tournament.'}</p>
       <div className="sheet-foot"><div className="r"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || sets.slice(0, shown).some((x) => x[0] === x[1])} onClick={save}>{desk ? 'Set score' : 'Send score'}</button></div></div>
     </Sheet>
