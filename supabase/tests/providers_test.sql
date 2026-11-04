@@ -282,3 +282,40 @@ select '7 mia lost her provider' t, provider_id is null as ok from players where
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
 select '7 mia now sees annas remaining places' t, string_agg(name, ',') from places;    -- Bandeja
 reset role; reset request.jwt.claim.sub;
+-- ---------------------------------------------------------------- 8. a club registers itself; the main admin invites place desks
+insert into auth.users (id,email,email_confirmed_at) values ('00000000-0000-0000-0000-0000000000e1','owner@z.ch',now()), ('00000000-0000-0000-0000-0000000000e2','front@z.ch',now());
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.register_provider('Lena Club', 'CH');                     -- ERROR: That email belongs to a player. One email is one role.
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e1';
+select public.register_provider('Z', 'CH');                             -- ERROR: Enter the club's name.
+select public.register_provider('Zpadel Club', 'Switzerland');          -- ERROR: Pick a country.
+select public.register_provider('Zpadel Club', 'ch', ' Bern ') as prov_z \gset
+select '8 main admin of the new club' t, public.is_provider_admin(:'prov_z') as ok, public.is_main_admin() as main;   -- t | t
+select '8 club has region' t, country, city from providers where id = :'prov_z';                                     -- CH | Bern
+select '8 sees only own club' t, string_agg(name, ',') from providers;                                               -- Zpadel Club
+select public.register_provider('Again', 'CH');                         -- ERROR: That email already runs a desk.
+select public.add_place(:'prov_z', 'Zpadel Bern') as place_z1 \gset
+select public.set_place_address(:'place_z1', ' Bahnhofstrasse 1, 3000 Bern ');
+select '8 address saved' t, address from places where id = :'place_z1';                                              -- Bahnhofstrasse 1, 3000 Bern
+select public.invite_place_desk(:'place_z1', 'not-an-email');           -- ERROR: Enter an email.
+select public.invite_place_desk(:'place_z1', 'lena@x.ch');              -- ERROR: That email belongs to a player. One email is one role.
+select public.invite_place_desk(:'place_z1', 'deska@x.ch');             -- ERROR: That email already runs a desk elsewhere.
+select public.invite_place_desk(:'place_z1', 'owner@z.ch');             -- ERROR: That email is a main admin here.
+select public.invite_place_desk(:'place_z1', 'Front@Z.ch');
+select '8 desk invited and linked' t, place_id = :'place_z1' as at_place, user_id is not null as linked from venue_admins where email = 'front@z.ch';   -- t | t
+select id as front_admin from venue_admins where email = 'front@z.ch' \gset
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e2';
+select '8 front desk sees its place' t, string_agg(name, ',') from places;                                           -- Zpadel Bern
+select '8 front desk is not main' t, public.is_main_admin();                                                          -- f
+select public.invite_place_desk(:'place_z1', 'x@z.ch');                 -- ERROR: Only the main admin invites desks.
+select public.remove_place_desk(:'front_admin');                        -- ERROR: Only the main admin removes desks.
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.invite_place_desk(:'place_z1', 'x@z.ch');                 -- ERROR: Only the main admin invites desks.
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e1';
+select public.remove_place_desk(:'front_admin');
+select '8 desk removed' t, count(*) from venue_admins where email = 'front@z.ch';                                    -- 0
+reset role; reset request.jwt.claim.sub;
