@@ -233,3 +233,30 @@ export function PickTitle({ options, value, onChange, as = 'h2', label }: {
     </>
   );
 }
+
+// ---------- rating curve (tournament points over time) ----------
+export function RatingChart({ hist }: { hist: [string, number][] }) {
+  if (hist.length < 2) return <p className="empty">Your curve starts after your first tournament.</p>;
+  const W = 560, H = 200, pl = 42, pr = 26, pt = 22, pb = 28, vs = hist.map((h) => h[1]);
+  const span = Math.max(...vs) - Math.min(...vs);
+  const step = span > 400 ? 100 : span > 150 ? 50 : 25;
+  const lo = Math.floor((Math.min(...vs) - 5) / step) * step, hi = Math.ceil((Math.max(...vs) + 5) / step) * step;
+  const x = (i: number) => pl + (i * (W - pl - pr)) / (hist.length - 1), y = (v: number) => pt + ((hi - v) * (H - pt - pb)) / (hi - lo || 1);
+  const ticks: number[] = []; for (let v = lo; v <= hi; v += step) ticks.push(v);
+  const pts = hist.map((h, i) => [x(i), y(h[1])]);
+  const line = 'M' + pts.map((p) => p.join(',')).join(' L');
+  const area = line + ` L${x(hist.length - 1)},${H - pb} L${pl},${H - pb} Z`;
+  const last = pts[pts.length - 1];
+  return (
+    <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Points from ${Math.round(vs[0])} to ${Math.round(vs[vs.length - 1])}`}>
+      {ticks.map((v) => <g key={v}><line className="grid" x1={pl} x2={W - pr} y1={y(v)} y2={y(v)} /><text className="axis" x={pl - 8} y={y(v) + 4} textAnchor="end">{v}</text></g>)}
+      <path className="area" d={area} /><path className="line" d={line} />
+      {pts.slice(0, -1).map((p, i) => <circle key={i} className="pt" cx={p[0]} cy={p[1]} r="3.5" />)}
+      <circle className="end" cx={last[0]} cy={last[1]} r="6" />
+      <text className="endlab" x={last[0]} y={last[1] - 12} textAnchor="end">{Math.round(vs[vs.length - 1])}</text>
+      {hist.map((h, i) => (hist.length <= 6 || i === 0 || i === hist.length - 1) && (
+        <text key={'x' + i} className="axis" x={x(i)} y={H - 8} textAnchor={i === 0 ? 'start' : i === hist.length - 1 ? 'end' : 'middle'}>{short(h[0])}</text>
+      ))}
+    </svg>
+  );
+}
