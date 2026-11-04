@@ -204,6 +204,10 @@ export function Appearance() {
           <button key={v} type="button" aria-pressed={theme === v} onClick={() => setTheme(v)}><span className={'sw ' + c} aria-hidden="true" />{l}</button>
         ))}
       </div>
+      <p className="muted" style={{ margin: '12px 0 0', fontSize: 12.5, display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+        <span>Version {__BUILD__}</span>
+        <button className="linkbtn" onClick={() => window.location.reload()}>Check for a newer version</button>
+      </p>
     </div>
   );
 }
