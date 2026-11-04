@@ -74,13 +74,13 @@ export function levelFrom(scores: Record<string, number>, skills: Skill[], coach
   return { total, max, base: b + 1, level: Math.round(level * 100) / 100, weak };
 }
 
-// Suggested 1–5 score from the ball counts: how many came back, and how many came back well. Pressure counts more
-// than fed balls. Null until something was counted.
-export function suggestScore(fed: number | undefined, fedGood: number | undefined, press: number | undefined, pressGood: number | undefined): number | null {
-  const block = (n: number | undefined, g: number | undefined) => (n == null ? null : 0.35 * (n / 10) + 0.65 * (Math.min(g || 0, n) / 10));
-  const f = block(fed, fedGood), p = block(press, pressGood);
-  const q = f != null && p != null ? 0.35 * f + 0.65 * p : p ?? f;
-  return q == null ? null : Math.max(1, Math.min(5, 1 + Math.round(q * 4)));
+// Suggested 1–5 score from a block: how many of the 10 came back, and how well (1 weak, 2 ok, 3 good).
+// Pressure counts more than fed balls; quality more than quantity. Null until a block has both.
+export function suggestScore(fed: number | undefined, fedQ: number | undefined, press: number | undefined, pressQ: number | undefined): number | null {
+  const block = (n: number | undefined, q: number | undefined) => (n == null || !q ? null : 0.4 * (n / 10) + 0.6 * ((q - 1) / 2));
+  const f = block(fed, fedQ), p = block(press, pressQ);
+  const x = f != null && p != null ? 0.35 * f + 0.65 * p : p ?? f;
+  return x == null ? null : Math.max(1, Math.min(5, 1 + Math.round(x * 4)));
 }
 
 export const errMsg = (e: unknown) => {

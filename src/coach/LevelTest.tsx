@@ -12,15 +12,15 @@ export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: bo
   const [scores, setScores] = useState<Record<string, number>>(draft?.scores || {});
   const [fed, setFed] = useState<Record<string, number>>(draft?.fed || {});
   const [press, setPress] = useState<Record<string, number>>(draft?.pressure || {});
-  const [fedGood, setFedGood] = useState<Record<string, number>>(draft?.fed_good || {});
-  const [pressGood, setPressGood] = useState<Record<string, number>>(draft?.pressure_good || {});
+  const [fedQ, setFedQ] = useState<Record<string, number>>(draft?.fed_quality || {});
+  const [pressQ, setPressQ] = useState<Record<string, number>>(draft?.pressure_quality || {});
   // Every tap is kept: the draft row is written 600 ms after the last change, so closing the sheet loses nothing.
   const dirty = useRef(false), saved = useRef(false);
   useEffect(() => {
     if (!dirty.current || saved.current) return;
-    const t = window.setTimeout(() => { if (saved.current) return; supabase.from('test_drafts').upsert({ coach_id: d.coach.id, player_id: pid, scores, fed, pressure: press, fed_good: fedGood, pressure_good: pressGood }, { onConflict: 'player_id' }).then(() => {}); }, 600);
+    const t = window.setTimeout(() => { if (saved.current) return; supabase.from('test_drafts').upsert({ coach_id: d.coach.id, player_id: pid, scores, fed, pressure: press, fed_quality: fedQ, pressure_quality: pressQ }, { onConflict: 'player_id' }).then(() => {}); }, 600);
     return () => window.clearTimeout(t);
-  }, [scores, fed, press, fedGood, pressGood, d.coach.id, pid]);
+  }, [scores, fed, press, fedQ, pressQ, d.coach.id, pid]);
   const touch = () => { dirty.current = true; };
   const close = () => { if (!saved.current && (Object.keys(scores).length || Object.keys(fed).length || Object.keys(press).length)) toast(`Paused. Continue ${first(p.name)}'s test from the Players tab.`); onClose(); };
   const [result, setResult] = useState(false);
@@ -30,17 +30,11 @@ export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: bo
   const r = levelFrom(scores, skills, d.coach);
   const weights = Object.fromEntries(skills.map((s) => [s.name, s.weight]));
   const bump = (set: typeof setFed, k: string, delta: number, cap = 10) => { touch(); set((o) => ({ ...o, [k]: o[k] == null ? (delta > 0 ? 1 : 0) : Math.min(cap, Math.max(0, o[k] + delta)) })); };
-  // "good" can never exceed "in"; counting a good ball also counts it in
-  const bumpGood = (setG: typeof setFed, setN: typeof setFed, n: Record<string, number>, k: string, delta: number) => {
-    touch();
-    if (delta > 0 && (n[k] == null || n[k] < 10)) setN((o) => ({ ...o, [k]: Math.min(10, (o[k] || 0) + 1) }));
-    setG((o) => ({ ...o, [k]: Math.min(10, Math.max(0, (o[k] || 0) + delta)) }));
-  };
 
   async function save(apply: boolean) {
     setBusy(true); setErr('');
     try {
-      const ins = await supabase.from('assessments').insert({ coach_id: d.coach.id, player_id: pid, day: today, scores, weights, fed, pressure: press, fed_good: fedGood, pressure_good: pressGood, total: r.total, max_total: r.max, level: r.level, weak: r.weak });
+      const ins = await supabase.from('assessments').insert({ coach_id: d.coach.id, player_id: pid, day: today, scores, weights, fed, pressure: press, fed_quality: fedQ, pressure_quality: pressQ, total: r.total, max_total: r.max, level: r.level, weak: r.weak });
       if (ins.error) throw ins.error;
       saved.current = true;
       await supabase.from('test_drafts').delete().eq('player_id', pid);
@@ -87,7 +81,7 @@ export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: bo
           <li>Pressure, 15–20 min. Same skills with more pace, depth and direction changes.</li>
           <li>Live play, 15 min. Patterns or points (2 vs 1, live rallies) for decisions and positioning.</li>
         </ol>
-        <p>Feed 10 balls per drill. Count every ball that came back with +, and the ones that came back <b>well</b> (controlled, placed, playable) with ★. The app suggests a score from the counts; the final 1–5 is yours. Between two descriptions? Take the lower one.</p>
+        <p>Feed 10 balls per drill and count the ones that came back with − and +. After the block, one tap for how they came back: weak, ok or good. The app suggests a score from that; the final 1–5 is yours. Between two descriptions? Take the lower one.</p>
       </details>
       {skills.map((s) => {
         const v = scores[s.name] || 0;
@@ -95,18 +89,22 @@ export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: bo
           <div className="acard" key={s.id}>
             <div className="acard-h"><b>{s.name}</b><span className={'wt' + (s.weight > 1 ? ' x2' : '')}>{s.weight > 1 ? `Counts ×${s.weight}` : '×1'}</span></div>
             <div className="counts">
-              {([['Fed balls', fed, setFed, fedGood, setFedGood], ['Pressure', press, setPress, pressGood, setPressGood]] as const).map(([l, obj, set, good, setGood]) => (
-                <div className="cnt" key={l}><span>{l}</span><span className="cbtns">
-                  <button type="button" className="icon-btn" aria-label={`${l}: one less`} onClick={() => bump(set, s.name, -1)}>−</button>
-                  <span className="num">{obj[s.name] == null ? '–' : obj[s.name]}/10</span>
-                  <button type="button" className="icon-btn" aria-label={`${l}: one more`} onClick={() => bump(set, s.name, 1)}>+</button>
-                  <button type="button" className={'icon-btn star' + (good[s.name] ? ' on' : '')} aria-label={`${l}: one more good return`} title="Came back well" onClick={() => bumpGood(setGood, set, obj, s.name, 1)}>★</button>
-                  <span className="num good" aria-label={`${l}: good returns`}>{good[s.name] || 0}</span>
-                  <button type="button" className="icon-btn" aria-label={`${l}: one less good return`} onClick={() => bumpGood(setGood, set, obj, s.name, -1)}>−</button>
-                </span></div>
+              {([['Fed balls', fed, setFed, fedQ, setFedQ], ['Pressure', press, setPress, pressQ, setPressQ]] as const).map(([l, obj, set, q, setQ]) => (
+                <div className="cnt col" key={l}>
+                  <div className="cnt-row"><span>{l}</span><span className="cbtns">
+                    <button type="button" className="icon-btn" aria-label={`${l}: one less`} onClick={() => bump(set, s.name, -1)}>−</button>
+                    <span className="num">{obj[s.name] == null ? '–' : obj[s.name]}/10</span>
+                    <button type="button" className="icon-btn" aria-label={`${l}: one more`} onClick={() => bump(set, s.name, 1)}>+</button>
+                  </span></div>
+                  <div className="qual" role="group" aria-label={`${l}: how they came back`}>
+                    {([[1, 'Weak'], [2, 'OK'], [3, 'Good']] as const).map(([n, lab]) => (
+                      <button key={n} type="button" aria-pressed={q[s.name] === n} onClick={() => { touch(); setQ((o) => ({ ...o, [s.name]: n })); }}>{lab}</button>
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
-            {(() => { const sg = suggestScore(fed[s.name], fedGood[s.name], press[s.name], pressGood[s.name]); return sg != null && sg !== v ? (
+            {(() => { const sg = suggestScore(fed[s.name], fedQ[s.name], press[s.name], pressQ[s.name]); return sg != null && sg !== v ? (
               <button type="button" className="linkbtn" style={{ alignSelf: 'flex-start', fontSize: 13 }} onClick={() => { touch(); setScores({ ...scores, [s.name]: sg }); }}>Suggested from the counts: {sg} · tap to use</button>
             ) : null; })()}
             <div className="five">{[1, 2, 3, 4, 5].map((n) => (
