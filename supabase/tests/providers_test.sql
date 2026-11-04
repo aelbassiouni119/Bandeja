@@ -319,3 +319,45 @@ set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-000
 select public.remove_place_desk(:'front_admin');
 select '8 desk removed' t, count(*) from venue_admins where email = 'front@z.ch';                                    -- 0
 reset role; reset request.jwt.claim.sub;
+-- ---------------------------------------------------------------- 9. QA fixes (0023)
+reset role; reset request.jwt.claim.sub;
+-- desk B must not see Lena (Anna's player at A) nor her requests; Mia (now without provider) is visible to A's desk
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d2';
+select '9 desk B sees no A players' t, count(*) from players where email = 'lena@x.ch';            -- 0
+select '9 desk B sees no A requests' t, count(*) from booking_requests r join players p on p.id = r.player_id where p.email = 'lena@x.ch';   -- 0
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select '9 desk A sees lena' t, count(*) from players where email = 'lena@x.ch';                     -- 1
+reset role; reset request.jwt.claim.sub;
+-- a request at a place: outside the hours refused, inside stored with the place; accept picks a court there
+insert into provider_coaches (provider_id, coach_id, status) values (:'prov_b', :'ca', 'active') on conflict (provider_id, coach_id) do update set status = 'active';
+update players set provider_id = :'prov_b' where email = 'mia@x.ch';
+select id as place_oer from places where name = 'JPadel Oerlikon' \gset
+update places set open_time = '09:00', close_time = '21:00' where id = :'place_oer';
+insert into work_days (coach_id, day) values (:'ca', current_date + 5) on conflict do nothing;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select public.request_session(:'ca', current_date+5, '07:00', 'private', '{}', '{}', null, 1, null, :'place_oer');   -- ERROR: JPadel Oerlikon is open 09:00 to 21:00.
+select public.request_session(:'ca', current_date+5, '20:30', 'private', '{}', '{}', null, 1, null, :'place_oer');   -- ERROR: JPadel Oerlikon is open 09:00 to 21:00.
+select public.request_session(:'ca', current_date+5, '10:00', 'private', '{}', '{}', null, 1, null, :'place_a1');    -- ERROR: That place is not at your provider.
+select public.request_session(:'ca', current_date+5, '10:00', 'private', '{}', '{}', null, 1, null, :'place_oer') as rq3 \gset
+select '9 request carries the place' t, place_id = :'place_oer' as ok, court_id is null as no_court from booking_requests where id = :'rq3';   -- t | t
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.accept_requests(array[:'rq3'::uuid], :'bc1');          -- ERROR: Mia does not train at that place.
+select public.accept_requests(array[:'rq3'::uuid], null, :'place_a1');   -- ERROR: Mia does not train at that place.
+select '9 accepted at the requested place' t, public.accept_requests(array[:'rq3'::uuid]);   -- 1
+select '9 slot at Oerlikon' t, (select place_id from courts where id = s.court_id) = :'place_oer' as ok from slots s where request_id = :'rq3';   -- t
+-- deleting the booked session cancels the request
+delete from slots where request_id = :'rq3';
+select '9 request cancelled with the session' t, status from booking_requests where id = :'rq3';   -- cancelled
+reset role; reset request.jwt.claim.sub;
+-- a desk email cannot be added as a player
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into players (coach_id,name,email) values (:'ca','Desk Person','deska@x.ch');   -- ERROR: That email belongs to the desk.
+reset role; reset request.jwt.claim.sub;
+-- renaming a skill follows a paused test
+insert into test_drafts (coach_id, player_id, scores, fed, balls) select :'ca', id, '{"Wall play": 3}', '{"Wall play": 7}', 12 from players where email = 'lena@x.ch';
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.rename_skill(:'ca', 'Wall play', 'Walls');
+reset role; reset request.jwt.claim.sub;
+select '9 draft renamed' t, scores::text, fed::text, balls from test_drafts where coach_id = :'ca';   -- {"Walls": 3} | {"Walls": 7} | 12
