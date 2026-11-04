@@ -1,7 +1,7 @@
 // Tournament data: loaded on the Tournaments tab only (desk, coach and player), separate from the main Data object.
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from './supabase';
-import type { Competitor, CompetitorCard, Division, Entry, Match, Place, Provider, Tournament } from './types';
+import type { Competitor, CompetitorCard, Delta, Division, Entry, Match, Place, Provider, RankRow, RatingEvent, Tournament } from './types';
 import { errMsg } from './util';
 
 export type TData = {
@@ -14,6 +14,10 @@ export type TData = {
   providers: Provider[];
   places: Place[];
   courts: { id: string; name: string; place_id: string }[];
+  events: RatingEvent[];                 // my rating history, oldest first
+  deltas: Record<string, Delta[]>;       // finished tournament id → how everyone's points moved
+  ranking: RankRow[];                    // top 100 of my country
+  myRank: number | null;
 };
 
 async function rows<T>(q: PromiseLike<{ data: unknown; error: unknown }>, fallback: T): Promise<T> {
@@ -25,23 +29,33 @@ async function rows<T>(q: PromiseLike<{ data: unknown; error: unknown }>, fallba
 type NameRow = { kind: 'provider' | 'place' | 'court'; id: string; name: string; parent: string | null };
 export async function loadTournaments(): Promise<TData> {
   await supabase.rpc('tidy_entries');   // invitations past their 48 hours are dropped before we read
-  const [meRows, tournaments, divisions, entries, matches, names] = await Promise.all([
+  const [meRows, tournaments, divisions, entries, matches, names, eventRows] = await Promise.all([
     rows<Competitor[]>(supabase.from('competitors').select('*').limit(1), []),
     rows<Tournament[]>(supabase.from('tournaments').select('*'), []),
     rows<Division[]>(supabase.from('divisions').select('*').order('position'), []),
     rows<Entry[]>(supabase.from('entries').select('*'), []),
     rows<Match[]>(supabase.from('matches').select('*').order('day').order('start_time'), []),
     rows<NameRow[]>(supabase.rpc('tournament_names'), []),   // providers, places and courts behind the tournaments I may see
+    rows<RatingEvent[]>(supabase.from('rating_events').select('*').order('created_at'), []),   // only my own rows are readable
   ]);
+  const me = meRows[0] ? { ...meRows[0], rating: Number(meRows[0].rating) } : null;
+  const finished = tournaments.filter((t) => t.status === 'finished');
+  const [deltaLists, rankRows, rankMe] = await Promise.all([
+    Promise.all(finished.map((t) => rows<Delta[]>(supabase.rpc('tournament_deltas', { p_tournament: t.id }), []))),
+    me ? rows<RankRow[]>(supabase.rpc('country_ranking', { p_country: me.country, p_limit: 100 }), []) : Promise.resolve([] as RankRow[]),
+    me ? supabase.rpc('my_rank').then((r) => (r.data == null ? null : Number(r.data))) : Promise.resolve(null),
+  ]);
+  const deltas: Record<string, Delta[]> = {};
+  finished.forEach((t, i) => { deltas[t.id] = deltaLists[i].map((x) => ({ ...x, delta: Number(x.delta), after: Number(x.after) })); });
+  const events = eventRows.map((e) => ({ ...e, before: Number(e.before), after: Number(e.after), delta: Number(e.delta) }));
   const providers: Provider[] = names.filter((n) => n.kind === 'provider').map((n) => ({ id: n.id, name: n.name }));
   const places = names.filter((n) => n.kind === 'place').map((n) => ({ id: n.id, name: n.name, provider_id: n.parent || '' } as Place));
   const courts = names.filter((n) => n.kind === 'court').map((n) => ({ id: n.id, name: n.name, place_id: n.parent || '' }));
   const ids = [...new Set(entries.flatMap((e) => [e.p1, e.p2]))];
   const cardRows = ids.length ? await rows<CompetitorCard[]>(supabase.from('competitor_cards').select('*').in('id', ids), []) : [];
-  const me = meRows[0] ? { ...meRows[0], rating: Number(meRows[0].rating) } : null;
   if (me && !cardRows.some((c) => c.id === me.id)) cardRows.push({ id: me.id, tag: me.tag, name: me.name, country: me.country, city: me.city, rating: Math.round(me.rating), matches_played: me.matches_played });
   tournaments.sort((a, b) => a.days[0].localeCompare(b.days[0]) || a.name.localeCompare(b.name));
-  return { me, tournaments, divisions, entries, matches, cards: Object.fromEntries(cardRows.map((c) => [c.id, c])), providers, places, courts };
+  return { me, tournaments, divisions, entries, matches, cards: Object.fromEntries(cardRows.map((c) => [c.id, c])), providers, places, courts, events, deltas, ranking: rankRows, myRank: rankMe };
 }
 
 // state + reload + live updates for the tables above
@@ -55,7 +69,8 @@ export function useTournaments() {
     const soon = () => { window.clearTimeout(t); t = window.setTimeout(reload, 400); };
     const ch = supabase.channel('tournaments').on('postgres_changes', { event: '*', schema: 'public', table: 'entries' }, soon)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tournaments' }, soon)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'matches' }, soon).subscribe();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'matches' }, soon)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'rating_events' }, soon).subscribe();
     return () => { supabase.removeChannel(ch); window.clearTimeout(t); };
   }, [reload]);
   return { td, err, reload };
@@ -94,3 +109,32 @@ export function eligibility(td: TData, div: Division, partnerRating?: number): s
 // a timestamp as the value of a datetime-local input, in the browser's time zone
 export const toLocalInput = (ts: string) => { const d = new Date(ts); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
 export const fmtDays = (days: string[], fmt: (s: string) => string) => (days.length === 1 ? fmt(days[0]) : `${fmt(days[0])} – ${fmt(days[days.length - 1])}`);
+
+// ---------- scores and results ----------
+export const scoreText = (score: number[][] | null) => (score ? score.map((s) => `${s[0]}-${s[1]}`).join(' ') : '');
+// my entry in a match, or undefined when I'm not playing it
+export const pairOfMe = (td: TData, m: Match) => { const me = td.me?.id; if (!me) return undefined; return [m.entry_a, m.entry_b].find((id) => { const e = entryById(td, id); return e && (e.p1 === me || e.p2 === me); }); };
+export const matchStarted = (m: Match) => new Date(`${m.day}T${m.start_time}`).getTime() <= Date.now();
+export const canReport = (td: TData, m: Match) => !!pairOfMe(td, m) && (m.status === 'scheduled' || m.status === 'reported') && matchStarted(m);
+export const canConfirm = (td: TData, m: Match) => { const mine = pairOfMe(td, m); if (!mine || m.status !== 'reported' || !m.reported_by) return false; const rep = entryById(td, mine); return !(rep && (rep.p1 === m.reported_by || rep.p2 === m.reported_by)); };
+export function matchStatusText(td: TData, m: Match): string {
+  if (m.status === 'scheduled') return matchStarted(m) ? 'waiting for the score' : 'scores open after the match';
+  if (m.status === 'reported') return m.note ? `disputed: ${m.note}` : `${firstOf(td, m.reported_by || '')} reported ${scoreText(m.score)}, waiting for the other pair`;
+  if (m.status === 'confirmed') return `${scoreText(m.score)} · confirmed`;
+  return m.status;   // walkover | void
+}
+export type ResultRow = { entry: Entry; wins: number; played: number; sets: number; games: number };
+// standings of a division: wins, then set difference, then game difference
+export function standings(td: TData, div: Division): ResultRow[] {
+  const rows = new Map<string, ResultRow>();
+  td.entries.filter((e) => e.division_id === div.id && e.status === 'accepted').forEach((e) => rows.set(e.id, { entry: e, wins: 0, played: 0, sets: 0, games: 0 }));
+  td.matches.filter((m) => m.division_id === div.id && (m.status === 'confirmed' || m.status === 'walkover')).forEach((m) => {
+    const a = rows.get(m.entry_a), b = rows.get(m.entry_b); if (!a || !b) return;
+    a.played++; b.played++;
+    if (m.winner === m.entry_a) a.wins++; else if (m.winner === m.entry_b) b.wins++;
+    (m.score || []).forEach(([x, y]) => { a.games += x - y; b.games += y - x; if (x > y) { a.sets++; b.sets--; } else if (y > x) { b.sets++; a.sets--; } });
+  });
+  return [...rows.values()].sort((p, q) => q.wins - p.wins || q.sets - p.sets || q.games - p.games);
+}
+export const deltaOf = (td: TData, t: Tournament, cid: string) => td.deltas[t.id]?.find((d) => d.competitor_id === cid)?.delta;
+export const signed = (n: number) => (n > 0 ? `+${Math.round(n)}` : n < 0 ? `−${Math.round(-n)}` : '0');
