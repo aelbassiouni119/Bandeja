@@ -516,7 +516,14 @@ details.guide{border-radius:var(--r)}
   .bar-in{padding-block:10px}
   .as label{display:none}
   .as select{height:34px}
-  main{padding-bottom:calc(100px + env(safe-area-inset-bottom,0px))}
+  /* App shell: the page is a column of header, scrolling main and tab bar. The bar is a normal block at the end,
+     not a fixed element, so iOS cannot misplace it on short pages. */
+  :root{padding-bottom:0}
+  html,body{height:100%;overflow:hidden}
+  #root{display:flex;flex-direction:column;height:100dvh;height:calc(100dvh - env(safe-area-inset-top,0px))}
+  .topbar{position:static;flex:none}
+  main{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;width:100%;padding-bottom:28px;overscroll-behavior:contain}
+  .tabs{position:static;order:1;flex:none}
   .toast{bottom:calc(86px + env(safe-area-inset-bottom,0px))}
 }
 @media (max-width:700px){
