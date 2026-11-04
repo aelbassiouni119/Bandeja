@@ -411,3 +411,157 @@ select '6 late pair declined' t, status from entries where id = :'e22';   -- dec
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
 select public.register_pair(:'div7', :'tag_nora');              -- ERROR: Nora F is already in this tournament.
 reset role;
+-- ---------------------------------------------------------------- 7. scores: report, confirm, dispute, desk override
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.create_tournament(:'prov_a', :'place_a1', 'Points Cup', array[current_date+80], '09:00', '11:00', array[:'ca1'::uuid, :'ca2'::uuid], 60, 3, 6, true, now() + interval '7 days', '[{"name":"Open","min":0,"max":9999,"pairs":2}]') as t8 \gset
+select public.publish_tournament(:'t8');
+reset role;
+select id as div8 from divisions where tournament_id = :'t8' \gset
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.register_pair(:'div8', :'tag_nora') as e23 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select public.answer_entry(:'e23', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+select public.register_pair(:'div8', :'tag_omar') as e24 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a4';
+select public.answer_entry(:'e24', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.close_registration(:'t8');
+select '7 one match' t, public.generate_matches(:'t8');                      -- 1
+reset role;
+select id as m8 from matches where tournament_id = :'t8' \gset
+-- not played yet
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.report_score(:'m8', '[[6,4],[6,3]]');                          -- ERROR: The match has not started yet.
+reset role;
+update matches set day = current_date - 1 where id = :'m8';
+update tournament_blocks set day = current_date - 1 where match_id = :'m8';
+-- bad scores
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.report_score(:'m8', '"6-4"');                                  -- ERROR: A score needs sets like [[6,4],[6,3]].
+select public.report_score(:'m8', '[[6,4]]');                                -- ERROR: Best of 3 has two or three sets.
+select public.report_score(:'m8', '[[6,5],[6,3]]');                          -- ERROR: Set 1: a set ends at 6 games with two clear, or 7-6 with the tie-break.
+select public.report_score(:'m8', '[[8,6],[6,3]]');                          -- ERROR: Set 1: ...
+select public.report_score(:'m8', '[[6,4],[3,6]]');                          -- ERROR: Nobody won two sets.
+select public.report_score(:'m8', '[[6,4],[6,3],[6,2]]');                    -- ERROR: The match ended after two sets.
+select public.report_score(:'m8', '[[6,4],[3,6],[15,2]]');                   -- ERROR: Set 3: ...
+select public.report_score(:'m8', '[[6.5,4],[6,3]]');                        -- ERROR: A score needs sets like [[6,4],[6,3]].
+select public.report_score(:'m8', '[[6,4],[3,6],[10,8]]') ;                  -- ok: super tie-break decides (re-reported below)
+reset role;
+-- an outsider cannot report
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select public.report_score(:'m8', '[[6,4],[6,3]]');                          -- ERROR: Not your match.
+reset role;
+-- lena reports a win 6-4 6-3
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.report_score(:'m8', '[[6,4],[6,3]]');
+select '7 reported' t, status, winner = :'e23' as lena_won, reported_by = :'lena' as by_lena from matches where id = :'m8';   -- reported | t | t
+select public.confirm_score(:'m8', true);                                    -- ERROR: The other pair confirms.
+reset role;
+select '7 opponents told' t, count(*) from notifications where kind = 'tourney_score' and ref_id = :'m8';   -- 4 (two reports × two opponents)
+-- marco disputes, then omar confirms after lena re-reports
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+select public.confirm_score(:'m8', false, 'It was 7-6 in the second');
+reset role;
+select '7 disputed' t, status, note from matches where id = :'m8';          -- reported | It was 7-6 in the second
+select '7 reporter told' t, count(*) from notifications where kind = 'tourney_score' and player_id = (select id from players where email = 'lena@x.ch');   -- 1
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.report_score(:'m8', '[[6,4],[6,3]]');
+reset role;
+select '7 same score keeps the dispute' t, note is not null as ok from matches where id = :'m8';   -- t
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.report_score(:'m8', '[[6,4],[7,6]]');
+reset role;
+select '7 new score clears the note' t, note is null as ok, score::text from matches where id = :'m8';   -- t | [[6, 4], [7, 6]]
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a4';
+select public.confirm_score(:'m8', true);
+reset role;
+select '7 confirmed' t, status, confirmed_by = :'omar' as by_omar from matches where id = :'m8';   -- confirmed | t
+-- a player cannot report a confirmed match; the desk can still change it
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.report_score(:'m8', '[[6,4],[6,3]]');                          -- ERROR: That score is confirmed. Ask the desk to change it.
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d2';
+select public.set_score(:'m8', 'void');                                      -- ERROR: Not your tournament.
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.set_score(:'m8', 'walkover');                                  -- ERROR: A walkover needs the pair that gets the win.
+select public.set_score(:'m8', 'confirmed', '[[6,4],[6,3]]');
+select '7 desk set' t, status, score::text, winner = :'e23' as lena_won from matches where id = :'m8';   -- confirmed | [[6, 4], [6, 3]] | t
+reset role;
+select '7 all four told' t, count(*) from notifications where kind = 'tourney_score' and text like 'The desk set%';   -- 4
+-- ---------------------------------------------------------------- 8. closing moves the points
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.close_tournament(:'t1');                                       -- ERROR: 7 matches still need a score.
+select public.close_tournament(:'t8') as closed \gset
+select '8 players updated' t, :closed as n;                                  -- 4
+select '8 finished' t, status from tournaments where id = :'t8';             -- finished
+reset role;
+-- Lena 1150 & Nora 1300 (avg 1225) beat Marco 850 & Omar 1000 (avg 925) 6-4 6-3:
+-- expected 0.849020, margin 1 + 0.5*5/19 = 1.131579, change 32*1.131579*0.150980 = 5.47
+select '8 ratings' t, name, rating, matches_played from competitors where id in (:'lena', :'nora', :'marco', :'omar') order by name;
+--   Lena H 1155.47 1 | Marco B 844.53 1 | Nora F 1305.47 1 | Omar O 994.53 1
+select '8 events' t, count(*), min(before), max(after) from rating_events where tournament_id = :'t8';   -- 4 | 850.00 | 1305.47
+select '8 untouched player unchanged' t, rating from competitors where id = :'paul';    -- 1000.00
+select '8 players told' t, count(*) from notifications where kind = 'tourney_result';  -- 4
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.close_tournament(:'t8');                                       -- ERROR: That tournament is already closed.
+select public.set_score(:'m8', 'void');                                      -- ERROR: That tournament is closed.
+reset role;
+-- deltas are visible to players of the country; events only to their owner
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+select '8 marco sees deltas' t, count(*), min(delta) from public.tournament_deltas(:'t8');   -- 4 | -5.47
+select '8 marco sees only his events' t, count(*) from rating_events;                        -- 1
+select '8 ranking' t, rank, name, rating from public.country_ranking('CH', 1);               -- 1 Nora F 1305
+select '8 my rank' t, public.my_rank() = (select count(*) + 1 from competitor_cards c where c.country = 'CH' and c.rating > 845) as ok;   -- t
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+select '8 paul DE ranking' t, count(*) from public.country_ranking('DE', 100);  -- 1
+reset role;
+-- walkover and void: Lena & Nora lose by walkover (K still 32, margin 1); the two void matches move nobody
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.create_tournament(:'prov_a', :'place_a1', 'Walkover Cup', array[current_date+90], '09:00', '12:00', array[:'ca1'::uuid, :'ca2'::uuid], 60, 1, 6, false, now() + interval '7 days', '[{"name":"Open","min":0,"max":9999,"pairs":3}]') as t9 \gset
+select public.publish_tournament(:'t9');
+reset role;
+select id as div9 from divisions where tournament_id = :'t9' \gset
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.register_pair(:'div9', :'tag_nora') as e25 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select public.answer_entry(:'e25', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+select public.register_pair(:'div9', :'tag_omar') as e26 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a4';
+select public.answer_entry(:'e26', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select public.register_pair(:'div9', :'tag_c2') as e27 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
+select public.answer_entry(:'e27', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.close_registration(:'t9');
+select '8 three matches' t, public.generate_matches(:'t9');                  -- 3
+select public.set_score((select id from matches where tournament_id = :'t9' and :'e25' in (entry_a, entry_b) and :'e26' in (entry_a, entry_b)), 'walkover', null, :'e26');
+select public.set_score((select id from matches where tournament_id = :'t9' and :'e25' in (entry_a, entry_b) and :'e27' in (entry_a, entry_b)), 'void');
+select public.set_score((select id from matches where tournament_id = :'t9' and :'e26' in (entry_a, entry_b) and :'e27' in (entry_a, entry_b)), 'void');
+select public.close_tournament(:'t9') as closed9 \gset
+reset role;
+select '8 walkover counted, void not' t, :closed9 as players_updated;         -- 4
+-- us (1155.47+1305.47)/2 = 1230.47, them (844.53+994.53)/2 = 919.53, expected 0.8569, change -32*0.8569 = -27.42
+select '8 lena after walkover loss' t, rating, matches_played from competitors where id = :'lena';   -- 1128.05 | 2
+select '8 marco gains the walkover' t, rating from competitors where id = :'marco';   -- 871.95
+select '8 rating = seed + deltas' t, bool_and(c.rating = s.seed + s.sum) from (select competitor_id, (array_agg(before order by seq))[1] as seed, sum(delta) as sum from rating_events group by competitor_id) s join competitors c on c.id = s.competitor_id;   -- t
+select '8 events chain' t, count(*) filter (where e.before <> prev.after) as breaks from rating_events e join rating_events prev on prev.competitor_id = e.competitor_id and prev.seq = (select max(seq) from rating_events x where x.competitor_id = e.competitor_id and x.seq < e.seq);   -- 0
+-- a no-tie-break tournament takes an advantage set
+select '8 advantage set ok' t, public.check_score(1, 6, false, '[[9,7]]');   -- a
+select public.check_score(1, 6, false, '[[7,6]]');                           -- ERROR: Set 1: ... two games ahead.
+select '8 tie-break 7-6 ok' t, public.check_score(3, 6, true, '[[7,6],[6,4]]');   -- a
+select '8 c1 unchanged by void' t, matches_played from competitors c join auth.users u on u.id = c.user_id where u.email = 'c1@x.ch';   -- 0

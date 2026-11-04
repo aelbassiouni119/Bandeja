@@ -130,3 +130,7 @@ export type Match = {
   id: string; tournament_id: string; division_id: string; round: number; entry_a: string; entry_b: string; court_id: string; day: string; start_time: string; duration: number;
   status: MatchStatus; score: number[][] | null; winner: string | null; reported_by: string | null; confirmed_by: string | null; note: string | null;
 };
+// ---------- tournaments part 2 (0018) ----------
+export type RatingEvent = { id: string; competitor_id: string; tournament_id: string | null; match_id: string | null; before: number; after: number; delta: number; seq: number; created_at: string };
+export type Delta = { competitor_id: string; delta: number; after: number };
+export type RankRow = { rank: number; id: string; tag: string; name: string; city: string | null; rating: number; matches_played: number };

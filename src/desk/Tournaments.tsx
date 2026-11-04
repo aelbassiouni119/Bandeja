@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useDesk } from '../lib/store';
-import { courtName, divisionsOf, entriesOf, entryById, fmtDays, pairName, pendingOf, placeName, toLocalInput, useTournaments, type TData } from '../lib/tournaments';
-import type { Division, Tournament } from '../lib/types';
+import { courtName, divisionsOf, entriesOf, entryById, fmtDays, matchStatusText, pairName, pendingOf, placeName, toLocalInput, useTournaments, type TData } from '../lib/tournaments';
+import type { Division, Match, Tournament } from '../lib/types';
+import { ResultsTable, ScoreSheet } from '../shared/Tournaments';
 import { errMsg, fmt, fmtDT, hm, TIMES } from '../lib/util';
 import { Sheet, SheetHead, Switch } from '../ui/kit';
 
@@ -43,15 +44,25 @@ function TournamentPanel({ td, t, reload, onEdit }: { td: TData; t: Tournament; 
     const r = await supabase.rpc(fn, args); setBusy(false);
     if (r.error) toast(errMsg(r.error)); else { await reload(); toast(typeof r.data === 'number' ? ok.replace('{n}', String(r.data)) : ok); }
   };
+  const [scoring, setScoring] = useState<Match | null>(null);
+  const [settling, setSettling] = useState<Match | null>(null);
   const divs = divisionsOf(td, t);
   const ms = td.matches.filter((m) => m.tournament_id === t.id);
+  const open = ms.filter((m) => m.status === 'scheduled' || m.status === 'reported').length;
   return (
     <div className="panel">
       <h3>{t.name} <span className={'pill ' + (t.status === 'open' ? 'open' : 'planned')}>{STATUS[t.status]}</span></h3>
       <div className="muted" style={{ fontSize: 13.5 }}>{placeName(td, t)} · {fmtDays(t.days, fmt)} · {hm(t.day_start)}–{hm(t.day_end)} · {t.court_ids.length} court{t.court_ids.length === 1 ? '' : 's'} · {t.match_minutes} min · best of {t.sets_best_of}, {t.games_per_set} games{t.tiebreak ? ', tie-break' : ''} · register until {fmtDT(t.registration_until)}</div>
-      {divs.map((dv) => <DivisionRows key={dv.id} td={td} dv={dv} />)}
-      {ms.length > 0 && <div style={{ marginTop: 10 }}><div className="eyebrow">Schedule</div>
-        {ms.map((m) => <div className="uprow" key={m.id} style={{ fontSize: 13.5 }}><b>{fmt(m.day)}</b> <span className="num">{hm(m.start_time)}</span> · {courtName(td, m.court_id)} · {divs.find((x) => x.id === m.division_id)?.name} R{m.round} · {pairName(td, entryById(td, m.entry_a))} vs {pairName(td, entryById(td, m.entry_b))}</div>)}
+      {t.status !== 'finished' && divs.map((dv) => <DivisionRows key={dv.id} td={td} dv={dv} />)}
+      {t.status === 'finished' && divs.map((dv) => <ResultsTable key={dv.id} td={td} t={t} d={dv} />)}
+      {ms.length > 0 && t.status === 'generated' && <div style={{ marginTop: 10 }}><div className="eyebrow">Schedule</div>
+        {ms.map((m) => <div className="uprow" key={m.id} style={{ fontSize: 13.5 }}>
+          <div className="brow" style={{ padding: 0 }}>
+            <span><b>{fmt(m.day)}</b> <span className="num">{hm(m.start_time)}</span> · {courtName(td, m.court_id)} · {divs.find((x) => x.id === m.division_id)?.name} R{m.round}</span>
+            <span style={{ display: 'flex', gap: 4 }}><button className="btn sm" onClick={() => setScoring(m)}>Score</button><button className="btn sm" onClick={() => setSettling(m)}>Walkover / void</button></span>
+          </div>
+          <div>{pairName(td, entryById(td, m.entry_a))} vs {pairName(td, entryById(td, m.entry_b))} <span className={'muted' + (m.note ? ' err' : '')}>· {matchStatusText(td, m)}</span></div>
+        </div>)}
       </div>}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
         {t.status === 'draft' && <><button className="btn sm" onClick={onEdit}>Edit</button>
@@ -59,9 +70,36 @@ function TournamentPanel({ td, t, reload, onEdit }: { td: TData; t: Tournament; 
           <button className="btn sm primary" disabled={busy} onClick={() => call('publish_tournament', { p_id: t.id }, 'Published. Players in your country can register.')}>Publish</button></>}
         {t.status === 'open' && <button className="btn sm" disabled={busy} onClick={() => call('close_registration', { p_id: t.id }, 'Registration closed')}>Close registration now</button>}
         {t.status === 'closed' && <button className="btn sm primary" disabled={busy} onClick={() => call('generate_matches', { p_tournament: t.id }, '{n} matches scheduled. Courts are blocked, players were told.')}>Generate matches</button>}
-        {t.status === 'generated' && <span className="muted" style={{ fontSize: 13 }}>Scores and closing come with the next update.</span>}
+        {t.status === 'generated' && (open > 0 ? <span className="muted" style={{ fontSize: 13 }}>{open} match{open === 1 ? '' : 'es'} still need{open === 1 ? 's' : ''} a score before you can close.</span>
+          : <button className="btn sm primary" disabled={busy} onClick={() => call('close_tournament', { p_tournament: t.id }, 'Closed. Points updated for {n} players.')}>Close tournament</button>)}
       </div>
+      {scoring && <ScoreSheet td={td} m={scoring} desk onClose={() => setScoring(null)} onDone={reload} />}
+      {settling && <SettleSheet td={td} m={settling} onClose={() => setSettling(null)} onDone={reload} />}
     </div>
+  );
+}
+
+// walkover for one pair, or void: nobody's points move
+function SettleSheet({ td, m, onClose, onDone }: { td: TData; m: Match; onClose: () => void; onDone: () => Promise<void> }) {
+  const { toast } = useDesk();
+  const [busy, setBusy] = useState(false);
+  const go = async (status: 'walkover' | 'void', winner?: string) => {
+    if (busy) return; setBusy(true);
+    const r = await supabase.rpc('set_score', { p_match: m.id, p_status: status, p_score: null, p_winner: winner || null });
+    setBusy(false);
+    if (r.error) { toast(errMsg(r.error)); return; }
+    await onDone(); toast(status === 'void' ? 'Match voided. Nobody\'s points move.' : 'Walkover set.'); onClose();
+  };
+  const a = pairName(td, entryById(td, m.entry_a)), b = pairName(td, entryById(td, m.entry_b));
+  return (
+    <Sheet onClose={onClose} labelledBy="st-h">
+      <SheetHead id="st-h" eyebrow={`${fmt(m.day)} ${hm(m.start_time)}`} title={`${a} vs ${b}`} onClose={onClose} />
+      <div className="panel"><h3>Walkover</h3><p className="muted" style={{ margin: '0 0 8px', fontSize: 13.5 }}>One pair did not show up. The other gets the win, points move as for a close match.</p>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><button className="btn sm" disabled={busy} onClick={() => go('walkover', m.entry_a)}>{a} win</button><button className="btn sm" disabled={busy} onClick={() => go('walkover', m.entry_b)}>{b} win</button></div></div>
+      <div className="panel"><h3>Void</h3><p className="muted" style={{ margin: '0 0 8px', fontSize: 13.5 }}>The match does not count. Nobody's points move; the court stays blocked.</p>
+        <button className="btn sm" disabled={busy} onClick={() => go('void')}>Void this match</button></div>
+      <div className="sheet-foot"><div className="r"><button className="btn" onClick={onClose}>Cancel</button></div></div>
+    </Sheet>
   );
 }
 

@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
-import { courtName, divisionsOf, eligibility, entriesOf, entryById, fmtDays, myEntryIn, nameOf, pairName, placeName, providerName, regOpen, useTournaments, type TData } from '../lib/tournaments';
-import type { CompetitorCard, Division, Entry, Tournament } from '../lib/types';
+import { canConfirm, canReport, courtName, deltaOf, divisionsOf, eligibility, entriesOf, entryById, firstOf, fmtDays, matchStatusText, myEntryIn, nameOf, pairName, pairOfMe, placeName, providerName, regOpen, signed, standings, useTournaments, type TData } from '../lib/tournaments';
+import type { CompetitorCard, Division, Entry, Match, Tournament } from '../lib/types';
 import { errMsg, fmt, fmtDT, hm } from '../lib/util';
-import { Sheet, SheetHead } from '../ui/kit';
+import { RatingChart, Sheet, SheetHead, Stepper } from '../ui/kit';
 
 // The Tournaments tab for players and coaches: my profile and ID, upcoming tournaments to register for,
 // my entries (invitations to answer, pairs to withdraw), my matches once the schedule is out.
@@ -13,6 +13,8 @@ export function TournamentsPage() {
   if (err) return <p className="err">{err}</p>;
   if (!td) return <p className="muted">Loading…</p>;
   const upcoming = td.tournaments.filter((t) => t.status === 'open' || t.status === 'closed' || t.status === 'generated');
+  const me = td.me?.id;
+  const played = td.tournaments.filter((t) => t.status === 'finished' && me && td.entries.some((e) => e.status === 'accepted' && (e.p1 === me || e.p2 === me) && divisionsOf(td, t).some((d) => d.id === e.division_id))).slice(-5).reverse();
   return (
     <div className="stack-v">
       <div className="head-row"><div><h2 className="h2">Tournaments</h2><p className="muted sub">Play for points. Register as a pair, the schedule is made for you.</p></div></div>
@@ -21,7 +23,12 @@ export function TournamentsPage() {
       <div className="panel"><h3>Upcoming</h3>
         {upcoming.length ? upcoming.map((t) => <TournamentCard key={t.id} td={td} t={t} reload={reload} />) : <p className="empty">No tournaments announced near you yet.</p>}
       </div>
-      <MySchedule td={td} />
+      <MySchedule td={td} reload={reload} />
+      {played.length > 0 && <div className="panel"><h3>Finished</h3>
+        {played.map((t) => <div className="uprow" key={t.id}><b>{t.name}</b> <span className="muted">· {providerName(td, t)} · {fmtDays(t.days, fmt)}</span>
+          {divisionsOf(td, t).map((d) => <ResultsTable key={d.id} td={td} t={t} d={d} />)}</div>)}
+      </div>}
+      <Rankings td={td} />
     </div>
   );
 }
@@ -51,7 +58,8 @@ function ProfileCard({ td, reload }: { td: TData; reload: () => Promise<void> })
         <span className="num" style={{ fontSize: 22 }}>{Math.round(me.rating)} <span className="muted" style={{ fontSize: 13 }}>points</span></span>
       </div>
       <div className="muted" style={{ fontSize: 13 }}>{me.matches_played} match{me.matches_played === 1 ? '' : 'es'} played · {me.country}{me.city ? `, ${me.city}` : ''} <button className="linkbtn" onClick={() => setEdit(true)}>Change</button></div>
-      <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>Share your ID with the person you want to play with. Points move only through tournament matches.</p>
+      <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>{td.myRank ? `#${td.myRank} in ${me.country}. ` : ''}Share your ID with the person you want to play with. Points move only through tournament matches.</p>
+      {td.events.length > 0 && <RatingChart hist={[[td.events[0].created_at.slice(0, 10), td.events[0].before] as [string, number]].concat(td.events.map((e) => [e.created_at.slice(0, 10), e.after] as [string, number]))} />}
       {edit && <RegionSheet country={me.country} city={me.city || ''} onClose={() => setEdit(false)} onSaved={reload} />}
     </div>
   );
@@ -171,17 +179,129 @@ function MyEntries({ td, reload }: { td: TData; reload: () => Promise<void> }) {
   );
 }
 
-function MySchedule({ td }: { td: TData }) {
+function MySchedule({ td, reload }: { td: TData; reload: () => Promise<void> }) {
+  const { toast } = useApp();
+  const [scoring, setScoring] = useState<Match | null>(null);
+  const [disputing, setDisputing] = useState<Match | null>(null);
   const me = td.me?.id; if (!me) return null;
   const myEntries = td.entries.filter((e) => (e.p1 === me || e.p2 === me) && e.status === 'accepted').map((e) => e.id);
-  const ms = td.matches.filter((m) => myEntries.includes(m.entry_a) || myEntries.includes(m.entry_b));
+  const ms = td.matches.filter((m) => (myEntries.includes(m.entry_a) || myEntries.includes(m.entry_b)) && td.tournaments.find((x) => x.id === m.tournament_id)?.status === 'generated');
   if (!ms.length) return null;
+  const confirm = async (m: Match) => {
+    const r = await supabase.rpc('confirm_score', { p_match: m.id, p_ok: true });
+    if (r.error) toast(errMsg(r.error)); else { await reload(); toast('Confirmed. Points move when the desk closes the tournament.'); }
+  };
   return (
     <div className="panel"><h3>Your matches</h3>
-      {ms.map((m) => { const t = td.tournaments.find((x) => x.id === m.tournament_id); const opp = myEntries.includes(m.entry_a) ? entryById(td, m.entry_b) : entryById(td, m.entry_a); return (
+      {ms.map((m) => { const t = td.tournaments.find((x) => x.id === m.tournament_id); const mine = pairOfMe(td, m); const opp = mine === m.entry_a ? entryById(td, m.entry_b) : entryById(td, m.entry_a); return (
         <div className="uprow" key={m.id}><b>{fmt(m.day)}</b> <span className="num">{hm(m.start_time)}</span> <span className="muted">· {courtName(td, m.court_id)} · round {m.round}</span>
-          <div className="muted" style={{ fontSize: 13 }}>{t?.name} · against {pairName(td, opp)} · {m.status === 'scheduled' ? 'scores open after the match' : m.status}</div></div>
+          <div className="muted" style={{ fontSize: 13 }}>{t?.name} · against {pairName(td, opp)} · {matchStatusText(td, m)}</div>
+          {(canReport(td, m) || canConfirm(td, m)) && <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+            {canConfirm(td, m) && <><button className="btn sm primary" onClick={() => confirm(m)}>Confirm</button><button className="btn sm" onClick={() => setDisputing(m)}>Dispute</button></>}
+            {canReport(td, m) && !canConfirm(td, m) && <button className={'btn sm' + (m.status === 'scheduled' ? ' primary' : '')} onClick={() => setScoring(m)}>{m.status === 'scheduled' ? 'Enter score' : 'Change score'}</button>}
+          </div>}
+        </div>
       ); })}
+      {scoring && <ScoreSheet td={td} m={scoring} onClose={() => setScoring(null)} onDone={reload} />}
+      {disputing && <DisputeSheet m={disputing} onClose={() => setDisputing(null)} onDone={reload} />}
+    </div>
+  );
+}
+
+// Sets as pairs of game counts. Best of 3 shows the third set only when the first two are split; it may be a super tie-break.
+export function ScoreSheet({ td, m, onClose, onDone, desk }: { td: TData; m: Match; onClose: () => void; onDone: () => Promise<void>; desk?: boolean }) {
+  const { toast } = useApp();
+  const t = td.tournaments.find((x) => x.id === m.tournament_id);
+  const mine = desk ? m.entry_a : pairOfMe(td, m) || m.entry_a;
+  const other = mine === m.entry_a ? m.entry_b : m.entry_a;
+  const [sets, setSets] = useState<[number, number][]>(((m.score || []).map((s) => (mine === m.entry_a ? [s[0], s[1]] : [s[1], s[0]]) as [number, number]).concat([[0, 0], [0, 0], [0, 0]])).slice(0, 3));
+  const [third, setThird] = useState((m.score?.length || 0) === 3);
+  const [busy, setBusy] = useState(false);
+  if (!t) return null;
+  const g = t.games_per_set;
+  const won = (i: number) => (sets[i][0] > sets[i][1] ? 0 : sets[i][1] > sets[i][0] ? 1 : -1);
+  const split = won(0) >= 0 && won(1) >= 0 && won(0) !== won(1);   // one set each: a deciding set is needed
+  const shown = t.sets_best_of === 1 ? 1 : split || third ? 3 : 2;
+  const set = (i: number, k: 0 | 1, v: number) => setSets(sets.map((s, j) => (j === i ? (k === 0 ? [v, s[1]] : [s[0], v]) : s)) as [number, number][]);
+  const save = async () => {
+    if (busy) return; setBusy(true);
+    const score = sets.slice(0, shown).map((s) => (mine === m.entry_a ? [s[0], s[1]] : [s[1], s[0]]));
+    const r = desk ? await supabase.rpc('set_score', { p_match: m.id, p_status: 'confirmed', p_score: score }) : await supabase.rpc('report_score', { p_match: m.id, p_score: score });
+    setBusy(false);
+    if (r.error) { toast(errMsg(r.error)); return; }
+    await onDone(); toast(desk ? 'Score set.' : 'Sent. The other pair confirms it.'); onClose();
+  };
+  const usName = desk ? pairName(td, entryById(td, mine)) : 'You', themName = pairName(td, entryById(td, other));
+  return (
+    <Sheet onClose={onClose} labelledBy="sc-h">
+      <SheetHead id="sc-h" eyebrow={`${t.name} · ${fmt(m.day)} ${hm(m.start_time)}`} title={desk ? 'Set the score' : 'How did it go?'} onClose={onClose} />
+      <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>Games per set, {usName.toLowerCase() === 'you' ? 'you' : usName} first, then {themName}.</p>
+      {sets.slice(0, shown).map((s, i) => (
+        <div className="panel" key={i}><h3>Set {i + 1}{i === 2 ? ' · or a super tie-break' : ''}</h3>
+          <Stepper label={usName} value={s[0]} min={0} max={i === 2 ? 20 : t.tiebreak ? g + 1 : g + 8} onChange={(v) => set(i, 0, v)} />
+          <Stepper label={themName} value={s[1]} min={0} max={i === 2 ? 20 : t.tiebreak ? g + 1 : g + 8} onChange={(v) => set(i, 1, v)} />
+        </div>
+      ))}
+      {t.sets_best_of === 3 && shown === 2 && <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setThird(true)}>+ Add a deciding set</button>}
+      {t.sets_best_of === 3 && shown === 3 && !split && <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => { setThird(false); setSets(sets.map((x, j) => (j === 2 ? [0, 0] : x)) as [number, number][]); }}>Remove the third set</button>}
+      {split && <p className="muted" style={{ margin: 0, fontSize: 13 }}>One set each, so the third set decides. Enter it as a full set or a super tie-break to 10.</p>}
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>A set ends at {g} games with two clear{t.tiebreak ? `, or ${g + 1}–${g} with the tie-break` : ', or goes on until one pair is two games ahead'}. A deciding third set can be a super tie-break to 10.{desk ? '' : ' The other pair gets a notice to confirm. Points move when the desk closes the tournament.'}</p>
+      <div className="sheet-foot"><div className="r"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || sets.slice(0, shown).some((x) => x[0] === x[1])} onClick={save}>{desk ? 'Set score' : 'Send score'}</button></div></div>
+    </Sheet>
+  );
+}
+
+function DisputeSheet({ m, onClose, onDone }: { m: Match; onClose: () => void; onDone: () => Promise<void> }) {
+  const { toast } = useApp();
+  const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (busy) return; setBusy(true);
+    const r = await supabase.rpc('confirm_score', { p_match: m.id, p_ok: false, p_note: note.trim() || null });
+    setBusy(false);
+    if (r.error) { toast(errMsg(r.error)); return; }
+    await onDone(); toast('Noted. The desk will settle the score.'); onClose();
+  };
+  return (
+    <Sheet onClose={onClose} labelledBy="dp-h">
+      <SheetHead id="dp-h" title="What was the score?" onClose={onClose} />
+      <div className="field"><label htmlFor="dp-note">Your version</label><input type="text" id="dp-note" autoFocus placeholder="e.g. 6-4 7-6, not 6-4 6-3" value={note} onChange={(e) => setNote(e.target.value)} /></div>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>The other pair is told, and the desk sets the final score.</p>
+      <div className="sheet-foot"><div className="r"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={go}>Dispute</button></div></div>
+    </Sheet>
+  );
+}
+
+// standings of a division with each player's points change once the tournament is closed
+export function ResultsTable({ td, t, d }: { td: TData; t: Tournament; d: Division }) {
+  const rows = standings(td, d);
+  if (!rows.length) return null;
+  const closed = t.status === 'finished';
+  const pts = (cid: string) => { const x = deltaOf(td, t, cid); return x === undefined ? '' : signed(x); };
+  return (
+    <div style={{ marginTop: 6 }}>
+      <div className="eyebrow">{d.name}</div>
+      {rows.map((r, i) => (
+        <div className="brow" key={r.entry.id} style={{ padding: '4px 0', fontSize: 13.5 }}>
+          <span><span className="num" style={{ display: 'inline-block', width: 18 }}>{i + 1}</span>{pairName(td, r.entry)}{closed && <span className="muted"> · {firstOf(td, r.entry.p1)} {pts(r.entry.p1)}, {firstOf(td, r.entry.p2)} {pts(r.entry.p2)}</span>}</span>
+          <span className="num muted">{r.wins}–{r.played - r.wins}{r.sets || r.games ? ` · sets ${signed(r.sets)} · games ${signed(r.games)}` : ''}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Rankings({ td }: { td: TData }) {
+  const me = td.me; if (!me || !td.ranking.length) return null;
+  const inList = td.ranking.some((r) => r.id === me.id);
+  return (
+    <div className="panel"><h3>Ranking · {me.country}</h3>
+      {td.ranking.map((r) => (
+        <div className="brow" key={r.id} style={{ padding: '4px 0', fontSize: 13.5, fontWeight: r.id === me.id ? 700 : 400 }}>
+          <span><span className="num" style={{ display: 'inline-block', width: 30 }}>{r.rank}</span>{r.name} <span className="muted num" style={{ fontSize: 12 }}>{r.tag}</span>{r.city ? <span className="muted"> · {r.city}</span> : null}</span>
+          <span className="num">{r.rating} <span className="muted" style={{ fontSize: 12 }}>· {r.matches_played} m</span></span>
+        </div>
+      ))}
+      {!inList && td.myRank && <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>You are #{td.myRank}.</p>}
     </div>
   );
 }
