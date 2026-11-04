@@ -11,7 +11,7 @@ $$;
 -- tie-break (first to 10, two clear).
 create or replace function public.check_score(p_best_of int, p_games int, p_tiebreak boolean, p_score jsonb) returns text
 language plpgsql immutable as $$
-declare n int; i int; a int; b int; hi int; lo int; wa int := 0; wb int := 0; s jsonb;
+declare n int; i int; a int; b int; hi int; lo int; wa int := 0; wb int := 0; s jsonb; ok boolean;
 begin
   if p_score is null or jsonb_typeof(p_score) <> 'array' then raise exception 'A score needs sets like [[6,4],[6,3]].'; end if;
   n := jsonb_array_length(p_score);
@@ -19,16 +19,24 @@ begin
   if p_best_of = 3 and n not in (2, 3) then raise exception 'Best of 3 has two or three sets.'; end if;
   for i in 0..n-1 loop
     s := p_score->i;
-    if jsonb_typeof(s) <> 'array' or jsonb_array_length(s) <> 2 or jsonb_typeof(s->0) <> 'number' or jsonb_typeof(s->1) <> 'number' then
+    if jsonb_typeof(s) <> 'array' or jsonb_array_length(s) <> 2 or (s->>0) !~ '^[0-9]{1,2}$' or (s->>1) !~ '^[0-9]{1,2}$' then
       raise exception 'A score needs sets like [[6,4],[6,3]].';
     end if;
     a := (s->>0)::int; b := (s->>1)::int;
-    if a < 0 or b < 0 or a = b then raise exception 'Set %: a set ends at % games with two clear, or %-% with the tie-break.', i + 1, p_games, p_games + 1, p_games; end if;
     hi := greatest(a, b); lo := least(a, b);
-    if not ((hi = p_games and hi - lo >= 2) or (hi = p_games + 1 and lo in (p_games - 1, p_games) and (lo = p_games - 1 or p_tiebreak))
-            or (i = 2 and hi >= 10 and hi - lo >= 2)) then
-      raise exception 'Set %: a set ends at % games with two clear, or %-% with the tie-break.', i + 1, p_games, p_games + 1, p_games;
+    -- a normal set: to p_games with two clear; p_games+1 to p_games-1; with the tie-break p_games+1 to p_games;
+    -- without the tie-break an advantage set goes on by two; a deciding third set may be a super tie-break to 10
+    ok := a <> b and (
+      (hi = p_games and hi - lo >= 2)
+      or (hi = p_games + 1 and lo = p_games - 1)
+      or (hi = p_games + 1 and lo = p_games and p_tiebreak)
+      or (hi > p_games + 1 and hi - lo = 2 and not p_tiebreak)
+      or (i = 2 and (hi = 10 and hi - lo >= 2 or hi > 10 and hi - lo = 2)));
+    if not ok then
+      if p_tiebreak then raise exception 'Set %: a set ends at % games with two clear, or %-% with the tie-break.', i + 1, p_games, p_games + 1, p_games;
+      else raise exception 'Set %: a set ends at % games with two clear, or goes on until one pair is two games ahead.', i + 1, p_games; end if;
     end if;
+    if i = 2 and wa <> wb then raise exception 'The match ended after two sets.'; end if;
     if a > b then wa := wa + 1; else wb := wb + 1; end if;
   end loop;
   if p_best_of = 3 and greatest(wa, wb) < 2 then raise exception 'Nobody won two sets.'; end if;
@@ -58,7 +66,8 @@ begin
   if (m.day + m.start_time) at time zone tz > now() then raise exception 'The match has not started yet.'; end if;
   side := public.check_score(t.sets_best_of, t.games_per_set, t.tiebreak, p_score);
   update matches set status = 'reported', score = p_score, winner = case when side = 'a' then m.entry_a else m.entry_b end,
-         reported_by = (select public.my_competitor_id()), confirmed_by = null, note = null where id = m.id;
+         reported_by = (select public.my_competitor_id()), confirmed_by = null,
+         note = case when m.score = p_score then m.note else null end where id = m.id;   -- the same score again keeps the dispute visible
   select split_part(name, ' ', 1) into who from competitors where id = (select public.my_competitor_id());
   for x in select unnest(array[e.p1, e.p2]) as cid from entries e where e.id = case when mine = m.entry_a then m.entry_b else m.entry_a end loop
     perform public.notify_competitor(x.cid, 'tourney_score', who || ' reported ' || public.score_text(p_score) || ' for your match at ' || t.name || '. Confirm it in the Tournaments tab.', 'match', m.id);
@@ -124,9 +133,10 @@ create table public.rating_events (
   before        numeric(7,2) not null,
   after         numeric(7,2) not null,
   delta         numeric(7,2) not null,
+  seq           bigint generated always as identity,   -- order within one close (created_at is the same for all of them)
   created_at    timestamptz not null default now()
 );
-create index rating_events_competitor on public.rating_events (competitor_id, created_at);
+create index rating_events_competitor on public.rating_events (competitor_id, seq);
 alter table public.rating_events enable row level security;
 create policy rating_events_mine on public.rating_events for select to authenticated using (competitor_id = (select public.my_competitor_id()));
 grant select on public.rating_events to authenticated;
@@ -136,7 +146,7 @@ grant select on public.rating_events to authenticated;
 -- Void: nobody moves. Returns the number of players whose rating moved.
 create or replace function public.close_tournament(p_tournament uuid) returns int
 language plpgsql security definer set search_path = public as $$
-declare t tournaments; open_n int; m record; ra numeric; rb numeric; ea numeric; margin numeric; won int; lost int; x record; n int;
+declare t tournaments; open_n int; m record; ra numeric; rb numeric; ea numeric; margin numeric; won int; lost int; x record; n int; d numeric;
 begin
   select * into t from tournaments where id = p_tournament and place_id in (select public.my_place_ids()) for update;
   if t.id is null then raise exception 'Not your tournament.'; end if;
@@ -147,7 +157,7 @@ begin
   drop table if exists pre;
   create temp table pre (competitor_id uuid primary key, rating numeric, played int, cur numeric, k numeric, cnt int default 0) on commit drop;
   insert into pre select c.id, c.rating, c.matches_played, c.rating, case when c.matches_played < 10 then 32 else 20 end, 0
-    from competitors c where c.id in (select unnest(array[e.p1, e.p2]) from entries e join divisions d on d.id = e.division_id where d.tournament_id = t.id and e.status = 'accepted');
+    from competitors c where c.id in (select unnest(array[e.p1, e.p2]) from entries e join divisions dv on dv.id = e.division_id where dv.tournament_id = t.id and e.status = 'accepted') for update of c;
   for m in select mt.*, a.p1 as a1, a.p2 as a2, b.p1 as b1, b.p2 as b2 from matches mt join entries a on a.id = mt.entry_a join entries b on b.id = mt.entry_b
            where mt.tournament_id = t.id and mt.status in ('confirmed', 'walkover') order by mt.day, mt.start_time, mt.id loop
     select (pa1.rating + pa2.rating) / 2, (pb1.rating + pb2.rating) / 2 into ra, rb
@@ -155,17 +165,21 @@ begin
     ea := 1 / (1 + power(10::numeric, (rb - ra) / 400));
     if m.status = 'walkover' then margin := 1;
     else
-      select coalesce(sum((s->>0)::int), 0), coalesce(sum((s->>1)::int), 0) into won, lost from jsonb_array_elements(m.score) s;
+      -- a super tie-break (third set to 10) counts as one game for the winner
+      select coalesce(sum(case when o = 3 and greatest((s->>0)::int, (s->>1)::int) >= 10 then ((s->>0)::int > (s->>1)::int)::int else (s->>0)::int end), 0),
+             coalesce(sum(case when o = 3 and greatest((s->>0)::int, (s->>1)::int) >= 10 then ((s->>1)::int > (s->>0)::int)::int else (s->>1)::int end), 0)
+        into won, lost from jsonb_array_elements(m.score) with ordinality as x(s, o);
       margin := 1 + 0.5 * abs(won - lost) / greatest(won + lost, 1);
     end if;
     for x in select unnest(array[m.a1, m.a2]) cid, (case when m.winner = m.entry_a then 1 else 0 end) - ea as diff
              union all select unnest(array[m.b1, m.b2]), (case when m.winner = m.entry_b then 1 else 0 end) - (1 - ea) loop
+      select round(p.k * margin * x.diff, 2) into d from pre p where p.competitor_id = x.cid;
       insert into rating_events (competitor_id, tournament_id, match_id, before, after, delta)
-        select x.cid, t.id, m.id, round(p.cur, 2), round(p.cur + p.k * margin * x.diff, 2), round(p.k * margin * x.diff, 2) from pre p where p.competitor_id = x.cid;
-      update pre set cur = round(cur + k * margin * x.diff, 2), cnt = cnt + 1 where competitor_id = x.cid;
+        select x.cid, t.id, m.id, p.cur, p.cur + d, d from pre p where p.competitor_id = x.cid;
+      update pre set cur = cur + d, cnt = cnt + 1 where competitor_id = x.cid;
     end loop;
   end loop;
-  update competitors c set rating = p.cur, matches_played = c.matches_played + p.cnt from pre p where p.competitor_id = c.id and p.cnt > 0;
+  update competitors c set rating = c.rating + (p.cur - p.rating), matches_played = c.matches_played + p.cnt from pre p where p.competitor_id = c.id and p.cnt > 0;
   update tournaments set status = 'finished' where id = t.id;
   select count(*) into n from pre where cnt > 0;
   perform public.notify_competitor(p.competitor_id, 'tourney_result',
@@ -177,7 +191,7 @@ end $$;
 -- how everyone's points moved in a tournament I may see
 create or replace function public.tournament_deltas(p_tournament uuid) returns table (competitor_id uuid, delta numeric, after numeric)
 language sql stable security definer set search_path = public as $$
-  select competitor_id, sum(delta), (array_agg(after order by created_at desc, id desc))[1]
+  select competitor_id, sum(delta), (array_agg(after order by seq desc))[1]
   from rating_events where tournament_id = p_tournament and p_tournament in (select public.visible_tournament_ids()) group by competitor_id
 $$;
 
@@ -195,3 +209,4 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.close_tournament(uuid), public.tournament_deltas(uuid), public.country_ranking(text, int), public.my_rank() from public, anon;
 grant execute on function public.close_tournament(uuid), public.tournament_deltas(uuid), public.country_ranking(text, int), public.my_rank() to authenticated;
+alter publication supabase_realtime add table public.rating_events;

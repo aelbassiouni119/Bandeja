@@ -14,7 +14,7 @@ export function TournamentsPage() {
   if (!td) return <p className="muted">Loading…</p>;
   const upcoming = td.tournaments.filter((t) => t.status === 'open' || t.status === 'closed' || t.status === 'generated');
   const me = td.me?.id;
-  const played = td.tournaments.filter((t) => t.status === 'finished' && me && td.deltas[t.id]?.some((x) => x.competitor_id === me)).slice(-5).reverse();
+  const played = td.tournaments.filter((t) => t.status === 'finished' && me && td.entries.some((e) => e.status === 'accepted' && (e.p1 === me || e.p2 === me) && divisionsOf(td, t).some((d) => d.id === e.division_id))).slice(-5).reverse();
   return (
     <div className="stack-v">
       <div className="head-row"><div><h2 className="h2">Tournaments</h2><p className="muted sub">Play for points. Register as a pair, the schedule is made for you.</p></div></div>
@@ -214,7 +214,7 @@ export function ScoreSheet({ td, m, onClose, onDone, desk }: { td: TData; m: Mat
   const t = td.tournaments.find((x) => x.id === m.tournament_id);
   const mine = desk ? m.entry_a : pairOfMe(td, m) || m.entry_a;
   const other = mine === m.entry_a ? m.entry_b : m.entry_a;
-  const [sets, setSets] = useState<[number, number][]>(m.score ? m.score.map((s) => (mine === m.entry_a ? [s[0], s[1]] : [s[1], s[0]])) : [[0, 0], [0, 0], [0, 0]]);
+  const [sets, setSets] = useState<[number, number][]>(((m.score || []).map((s) => (mine === m.entry_a ? [s[0], s[1]] : [s[1], s[0]]) as [number, number]).concat([[0, 0], [0, 0], [0, 0]])).slice(0, 3));
   const [busy, setBusy] = useState(false);
   if (!t) return null;
   const g = t.games_per_set;
@@ -236,11 +236,11 @@ export function ScoreSheet({ td, m, onClose, onDone, desk }: { td: TData; m: Mat
       <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>Games per set, {usName.toLowerCase() === 'you' ? 'you' : usName} first, then {themName}.</p>
       {sets.slice(0, shown).map((s, i) => (
         <div className="panel" key={i}><h3>Set {i + 1}{i === 2 ? ' · or a super tie-break' : ''}</h3>
-          <Stepper label={usName} value={s[0]} min={0} max={i === 2 ? 20 : g + 1} onChange={(v) => set(i, 0, v)} />
-          <Stepper label={themName} value={s[1]} min={0} max={i === 2 ? 20 : g + 1} onChange={(v) => set(i, 1, v)} />
+          <Stepper label={usName} value={s[0]} min={0} max={i === 2 ? 20 : t.tiebreak ? g + 1 : g + 8} onChange={(v) => set(i, 0, v)} />
+          <Stepper label={themName} value={s[1]} min={0} max={i === 2 ? 20 : t.tiebreak ? g + 1 : g + 8} onChange={(v) => set(i, 1, v)} />
         </div>
       ))}
-      <p className="muted" style={{ margin: 0, fontSize: 13 }}>A set ends at {g} games with two clear{t.tiebreak ? `, or ${g + 1}–${g} with the tie-break` : ''}.{desk ? '' : ' The other pair gets a notice to confirm. Points move when the desk closes the tournament.'}</p>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>A set ends at {g} games with two clear{t.tiebreak ? `, or ${g + 1}–${g} with the tie-break` : ', or goes on until one pair is two games ahead'}. A deciding third set can be a super tie-break to 10.{desk ? '' : ' The other pair gets a notice to confirm. Points move when the desk closes the tournament.'}</p>
       <div className="sheet-foot"><div className="r"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || sets.slice(0, shown).some((x) => x[0] === x[1])} onClick={save}>{desk ? 'Set score' : 'Send score'}</button></div></div>
     </Sheet>
   );

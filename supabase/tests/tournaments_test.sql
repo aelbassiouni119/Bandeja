@@ -447,6 +447,9 @@ select public.report_score(:'m8', '[[6,4]]');                                -- 
 select public.report_score(:'m8', '[[6,5],[6,3]]');                          -- ERROR: Set 1: a set ends at 6 games with two clear, or 7-6 with the tie-break.
 select public.report_score(:'m8', '[[8,6],[6,3]]');                          -- ERROR: Set 1: ...
 select public.report_score(:'m8', '[[6,4],[3,6]]');                          -- ERROR: Nobody won two sets.
+select public.report_score(:'m8', '[[6,4],[6,3],[6,2]]');                    -- ERROR: The match ended after two sets.
+select public.report_score(:'m8', '[[6,4],[3,6],[15,2]]');                   -- ERROR: Set 3: ...
+select public.report_score(:'m8', '[[6.5,4],[6,3]]');                        -- ERROR: A score needs sets like [[6,4],[6,3]].
 select public.report_score(:'m8', '[[6,4],[3,6],[10,8]]') ;                  -- ok: super tie-break decides (re-reported below)
 reset role;
 -- an outsider cannot report
@@ -467,9 +470,13 @@ reset role;
 select '7 disputed' t, status, note from matches where id = :'m8';          -- reported | It was 7-6 in the second
 select '7 reporter told' t, count(*) from notifications where kind = 'tourney_score' and player_id = (select id from players where email = 'lena@x.ch');   -- 1
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.report_score(:'m8', '[[6,4],[6,3]]');
+reset role;
+select '7 same score keeps the dispute' t, note is not null as ok from matches where id = :'m8';   -- t
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 select public.report_score(:'m8', '[[6,4],[7,6]]');
 reset role;
-select '7 re-reported clears the note' t, note is null as ok, score::text from matches where id = :'m8';   -- t | [[6, 4], [7, 6]]
+select '7 new score clears the note' t, note is null as ok, score::text from matches where id = :'m8';   -- t | [[6, 4], [7, 6]]
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a4';
 select public.confirm_score(:'m8', true);
 reset role;
@@ -509,8 +516,8 @@ reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
 select '8 marco sees deltas' t, count(*), min(delta) from public.tournament_deltas(:'t8');   -- 4 | -5.47
 select '8 marco sees only his events' t, count(*) from rating_events;                        -- 1
-select '8 ranking' t, rank, name, rating from public.country_ranking('CH', 2);               -- 1 Nora F 1305 | 2 C? Player 1225
-select '8 my rank' t, public.my_rank() > 10 as ok;                                           -- t
+select '8 ranking' t, rank, name, rating from public.country_ranking('CH', 1);               -- 1 Nora F 1305
+select '8 my rank' t, public.my_rank() = (select count(*) + 1 from competitor_cards c where c.country = 'CH' and c.rating > 845) as ok;   -- t
 reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
 select '8 paul DE ranking' t, count(*) from public.country_ranking('DE', 100);  -- 1
@@ -550,4 +557,11 @@ reset role;
 select '8 walkover counted, void not' t, :closed9 as players_updated;         -- 4
 -- us (1155.47+1305.47)/2 = 1230.47, them (844.53+994.53)/2 = 919.53, expected 0.8569, change -32*0.8569 = -27.42
 select '8 lena after walkover loss' t, rating, matches_played from competitors where id = :'lena';   -- 1128.05 | 2
+select '8 marco gains the walkover' t, rating from competitors where id = :'marco';   -- 871.95
+select '8 rating = seed + deltas' t, bool_and(c.rating = s.seed + s.sum) from (select competitor_id, (array_agg(before order by seq))[1] as seed, sum(delta) as sum from rating_events group by competitor_id) s join competitors c on c.id = s.competitor_id;   -- t
+select '8 events chain' t, count(*) filter (where e.before <> prev.after) as breaks from rating_events e join rating_events prev on prev.competitor_id = e.competitor_id and prev.seq = (select max(seq) from rating_events x where x.competitor_id = e.competitor_id and x.seq < e.seq);   -- 0
+-- a no-tie-break tournament takes an advantage set
+select '8 advantage set ok' t, public.check_score(1, 6, false, '[[9,7]]');   -- a
+select public.check_score(1, 6, false, '[[7,6]]');                           -- ERROR: Set 1: ... two games ahead.
+select '8 tie-break 7-6 ok' t, public.check_score(3, 6, true, '[[7,6],[6,4]]');   -- a
 select '8 c1 unchanged by void' t, matches_played from competitors c join auth.users u on u.id = c.user_id where u.email = 'c1@x.ch';   -- 0

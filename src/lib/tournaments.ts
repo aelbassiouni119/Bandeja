@@ -26,6 +26,13 @@ async function rows<T>(q: PromiseLike<{ data: unknown; error: unknown }>, fallba
   return (data ?? fallback) as T;
 }
 
+// part-2 tables and functions (0018): before that migration is applied they fail, and the tab must still work
+async function soft<T>(q: PromiseLike<{ data: unknown; error: unknown }>, fallback: T): Promise<T> {
+  const { data, error } = await q;
+  if (error) { console.warn('tournaments: part-2 data unavailable', error); return fallback; }
+  return (data ?? fallback) as T;
+}
+
 type NameRow = { kind: 'provider' | 'place' | 'court'; id: string; name: string; parent: string | null };
 export async function loadTournaments(): Promise<TData> {
   await supabase.rpc('tidy_entries');   // invitations past their 48 hours are dropped before we read
@@ -36,13 +43,13 @@ export async function loadTournaments(): Promise<TData> {
     rows<Entry[]>(supabase.from('entries').select('*'), []),
     rows<Match[]>(supabase.from('matches').select('*').order('day').order('start_time'), []),
     rows<NameRow[]>(supabase.rpc('tournament_names'), []),   // providers, places and courts behind the tournaments I may see
-    rows<RatingEvent[]>(supabase.from('rating_events').select('*').order('created_at'), []),   // only my own rows are readable
+    soft<RatingEvent[]>(supabase.from('rating_events').select('*').order('seq'), []),   // only my own rows are readable
   ]);
   const me = meRows[0] ? { ...meRows[0], rating: Number(meRows[0].rating) } : null;
   const finished = tournaments.filter((t) => t.status === 'finished');
   const [deltaLists, rankRows, rankMe] = await Promise.all([
-    Promise.all(finished.map((t) => rows<Delta[]>(supabase.rpc('tournament_deltas', { p_tournament: t.id }), []))),
-    me ? rows<RankRow[]>(supabase.rpc('country_ranking', { p_country: me.country, p_limit: 100 }), []) : Promise.resolve([] as RankRow[]),
+    Promise.all(finished.map((t) => soft<Delta[]>(supabase.rpc('tournament_deltas', { p_tournament: t.id }), []))),
+    me ? soft<RankRow[]>(supabase.rpc('country_ranking', { p_country: me.country, p_limit: 100 }), []) : Promise.resolve([] as RankRow[]),
     me ? supabase.rpc('my_rank').then((r) => (r.data == null ? null : Number(r.data))) : Promise.resolve(null),
   ]);
   const deltas: Record<string, Delta[]> = {};
@@ -132,9 +139,10 @@ export function standings(td: TData, div: Division): ResultRow[] {
     const a = rows.get(m.entry_a), b = rows.get(m.entry_b); if (!a || !b) return;
     a.played++; b.played++;
     if (m.winner === m.entry_a) a.wins++; else if (m.winner === m.entry_b) b.wins++;
-    (m.score || []).forEach(([x, y]) => { a.games += x - y; b.games += y - x; if (x > y) { a.sets++; b.sets--; } else if (y > x) { b.sets++; a.sets--; } });
+    (m.score || []).forEach(([x0, y0], i) => { const tb = i === 2 && Math.max(x0, y0) >= 10; const x = tb ? Number(x0 > y0) : x0, y = tb ? Number(y0 > x0) : y0;   // a super tie-break counts as one game
+      a.games += x - y; b.games += y - x; if (x > y) { a.sets++; b.sets--; } else if (y > x) { b.sets++; a.sets--; } });
   });
   return [...rows.values()].sort((p, q) => q.wins - p.wins || q.sets - p.sets || q.games - p.games);
 }
 export const deltaOf = (td: TData, t: Tournament, cid: string) => td.deltas[t.id]?.find((d) => d.competitor_id === cid)?.delta;
-export const signed = (n: number) => (n > 0 ? `+${Math.round(n)}` : n < 0 ? `−${Math.round(-n)}` : '0');
+export const signed = (n: number) => { const r = Math.round(n); return r > 0 ? `+${r}` : r < 0 ? `−${-r}` : '0'; };
