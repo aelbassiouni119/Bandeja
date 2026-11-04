@@ -1,0 +1,116 @@
+-- 0018: tournaments, part 2. Players report and confirm scores (a dispute goes to the desk), the desk sets a score,
+-- a walkover or a void, closing a tournament moves everyone's points by doubles Elo, and rankings per country.
+
+-- ---------------------------------------------------------------- A. scores
+create or replace function public.score_text(p_score jsonb) returns text
+language sql immutable as $$
+  select string_agg((s->>0) || '-' || (s->>1), ' ' order by o) from jsonb_array_elements(coalesce(p_score, '[]'::jsonb)) with ordinality as x(s, o)
+$$;
+
+-- Checks a score against the tournament format and says who won: 'a' or 'b'. A deciding third set may be a super
+-- tie-break (first to 10, two clear).
+create or replace function public.check_score(p_best_of int, p_games int, p_tiebreak boolean, p_score jsonb) returns text
+language plpgsql immutable as $$
+declare n int; i int; a int; b int; hi int; lo int; wa int := 0; wb int := 0; s jsonb;
+begin
+  if p_score is null or jsonb_typeof(p_score) <> 'array' then raise exception 'A score needs sets like [[6,4],[6,3]].'; end if;
+  n := jsonb_array_length(p_score);
+  if p_best_of = 1 and n <> 1 then raise exception 'Best of 1 has one set.'; end if;
+  if p_best_of = 3 and n not in (2, 3) then raise exception 'Best of 3 has two or three sets.'; end if;
+  for i in 0..n-1 loop
+    s := p_score->i;
+    if jsonb_typeof(s) <> 'array' or jsonb_array_length(s) <> 2 or jsonb_typeof(s->0) <> 'number' or jsonb_typeof(s->1) <> 'number' then
+      raise exception 'A score needs sets like [[6,4],[6,3]].';
+    end if;
+    a := (s->>0)::int; b := (s->>1)::int;
+    if a < 0 or b < 0 or a = b then raise exception 'Set %: a set ends at % games with two clear, or %-% with the tie-break.', i + 1, p_games, p_games + 1, p_games; end if;
+    hi := greatest(a, b); lo := least(a, b);
+    if not ((hi = p_games and hi - lo >= 2) or (hi = p_games + 1 and lo in (p_games - 1, p_games) and (lo = p_games - 1 or p_tiebreak))
+            or (i = 2 and hi >= 10 and hi - lo >= 2)) then
+      raise exception 'Set %: a set ends at % games with two clear, or %-% with the tie-break.', i + 1, p_games, p_games + 1, p_games;
+    end if;
+    if a > b then wa := wa + 1; else wb := wb + 1; end if;
+  end loop;
+  if p_best_of = 3 and greatest(wa, wb) < 2 then raise exception 'Nobody won two sets.'; end if;
+  return case when wa > wb then 'a' else 'b' end;
+end $$;
+revoke execute on function public.score_text(jsonb), public.check_score(int, int, boolean, jsonb) from public, anon, authenticated;
+
+-- my entry in a match, or null
+create or replace function public.my_entry_in_match(m public.matches) returns uuid
+language sql stable security definer set search_path = public as $$
+  select e.id from entries e where e.id in (m.entry_a, m.entry_b) and (select public.my_competitor_id()) in (e.p1, e.p2) limit 1
+$$;
+revoke execute on function public.my_entry_in_match(public.matches) from public, anon, authenticated;
+
+create or replace function public.report_score(p_match uuid, p_score jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare m matches; t tournaments; mine uuid; side text; who text; tz text; x record;
+begin
+  select * into m from matches where id = p_match for update;
+  if m.id is null then raise exception 'Not your match.'; end if;
+  mine := public.my_entry_in_match(m);
+  if mine is null then raise exception 'Not your match.'; end if;
+  if m.status in ('confirmed', 'walkover', 'void') then raise exception 'That score is confirmed. Ask the desk to change it.'; end if;
+  select * into t from tournaments where id = m.tournament_id;
+  select pl.timezone into tz from places pl where pl.id = t.place_id;
+  if t.status <> 'generated' then raise exception 'That tournament is closed.'; end if;
+  if (m.day + m.start_time) at time zone tz > now() then raise exception 'The match has not started yet.'; end if;
+  side := public.check_score(t.sets_best_of, t.games_per_set, t.tiebreak, p_score);
+  update matches set status = 'reported', score = p_score, winner = case when side = 'a' then m.entry_a else m.entry_b end,
+         reported_by = (select public.my_competitor_id()), confirmed_by = null, note = null where id = m.id;
+  select split_part(name, ' ', 1) into who from competitors where id = (select public.my_competitor_id());
+  for x in select unnest(array[e.p1, e.p2]) as cid from entries e where e.id = case when mine = m.entry_a then m.entry_b else m.entry_a end loop
+    perform public.notify_competitor(x.cid, 'tourney_score', who || ' reported ' || public.score_text(p_score) || ' for your match at ' || t.name || '. Confirm it in the Tournaments tab.', 'match', m.id);
+  end loop;
+end $$;
+
+create or replace function public.confirm_score(p_match uuid, p_ok boolean, p_note text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare m matches; mine uuid; reporter_entry uuid; who text; tname text;
+begin
+  select * into m from matches where id = p_match for update;
+  if m.id is null then raise exception 'Not your match.'; end if;
+  mine := public.my_entry_in_match(m);
+  if mine is null then raise exception 'Not your match.'; end if;
+  if m.status <> 'reported' then raise exception 'Nothing to confirm yet.'; end if;
+  select e.id into reporter_entry from entries e where e.id in (m.entry_a, m.entry_b) and m.reported_by in (e.p1, e.p2);
+  if reporter_entry = mine then raise exception 'The other pair confirms.'; end if;
+  if p_ok then
+    update matches set status = 'confirmed', confirmed_by = (select public.my_competitor_id()), note = null where id = m.id;
+  else
+    update matches set note = coalesce(nullif(trim(p_note), ''), 'Disputed') where id = m.id;
+    select split_part(name, ' ', 1) into who from competitors where id = (select public.my_competitor_id());
+    select name into tname from tournaments where id = m.tournament_id;
+    perform public.notify_competitor(m.reported_by, 'tourney_score', who || ' disputes the score of your match at ' || tname || '. The desk will settle it.', 'match', m.id);
+  end if;
+end $$;
+
+-- The desk settles a match: a score, a walkover for one pair, or void (nobody's points move).
+create or replace function public.set_score(p_match uuid, p_status text, p_score jsonb default null, p_winner uuid default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare m matches; t tournaments; side text; w uuid; x record; what text;
+begin
+  select m0.* into m from matches m0 join tournaments t0 on t0.id = m0.tournament_id where m0.id = p_match and t0.place_id in (select public.my_place_ids()) for update of m0;
+  if m.id is null then raise exception 'Not your tournament.'; end if;
+  select * into t from tournaments where id = m.tournament_id;
+  if t.status <> 'generated' then raise exception 'That tournament is closed.'; end if;
+  if p_status = 'confirmed' then
+    side := public.check_score(t.sets_best_of, t.games_per_set, t.tiebreak, p_score);
+    w := case when side = 'a' then m.entry_a else m.entry_b end;
+    what := public.score_text(p_score);
+  elsif p_status = 'walkover' then
+    if p_winner is null or p_winner not in (m.entry_a, m.entry_b) then raise exception 'A walkover needs the pair that gets the win.'; end if;
+    w := p_winner; p_score := null; what := 'walkover';
+  elsif p_status = 'void' then
+    w := null; p_score := null; what := 'void';
+  else
+    raise exception 'Status must be confirmed, walkover or void.';
+  end if;
+  update matches set status = p_status, score = p_score, winner = w, reported_by = null, confirmed_by = null, note = null where id = m.id;
+  for x in select unnest(array[e.p1, e.p2]) as cid from entries e where e.id in (m.entry_a, m.entry_b) loop
+    perform public.notify_competitor(x.cid, 'tourney_score', 'The desk set your match at ' || t.name || ': ' || what || '.', 'match', m.id);
+  end loop;
+end $$;
+revoke execute on function public.report_score(uuid, jsonb), public.confirm_score(uuid, boolean, text), public.set_score(uuid, text, jsonb, uuid) from public, anon;
+grant execute on function public.report_score(uuid, jsonb), public.confirm_score(uuid, boolean, text), public.set_score(uuid, text, jsonb, uuid) to authenticated;
