@@ -220,3 +220,65 @@ select '6 desk B cannot read annas row' t, count(*) from coaches where id = :'ca
 select '6 desk B sees anna as pending' t, name from pending_coaches where coach_id = :'ca';        -- Anna
 select '6 desk B ticks limited to own coaches' t, count(*) from coach_ticks where coach_id = :'ca';   -- 0
 reset role;
+-- ---------------------------------------------------------------- 7. a player belongs to one provider; a request names a court
+-- Anna coaches for A and B; Lena is her player at A, Mia her player at B
+reset role; reset request.jwt.claim.sub;
+insert into provider_coaches (provider_id, coach_id, status) values (:'prov_b', :'ca', 'active') on conflict (provider_id, coach_id) do update set status = 'active';
+update players set provider_id = :'prov_a' where email = 'lena@x.ch';
+insert into auth.users (id,email,email_confirmed_at) values ('00000000-0000-0000-0000-0000000000a5','mia@x.ch',now());
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into players (coach_id,name,email,provider_id) values (:'ca','Mia','mia@x.ch',:'prov_b');
+reset role; reset request.jwt.claim.sub;
+update players set user_id = '00000000-0000-0000-0000-0000000000a5' where email = 'mia@x.ch';
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+insert into players (coach_id,name,email,provider_id) values (:'cb','Zed','zed@x.ch',:'prov_a');   -- ERROR: You do not coach at that provider.
+reset role; reset request.jwt.claim.sub;
+select id as oer1 from courts where name = 'Oerlikon 1' \gset
+select id as oer2 from courts where name = 'Altstetten 1' \gset
+select id as bc1 from courts where name = 'Court 1' \gset
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select '7 lena sees only A places' t, string_agg(name, ',' order by name) from places;        -- Bandeja
+select '7 lena sees provider A' t, string_agg(name, ',' order by name) from providers;        -- Bandeja
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select '7 mia sees the B places' t, string_agg(name, ',' order by name) from places;          -- Altstetten,JPadel,JPadel Oerlikon
+select '7 mia sees 3 courts' t, count(*) from courts;                                         -- 3
+reset role; reset request.jwt.claim.sub;
+-- mia asks for Oerlikon 1 on a work day
+insert into work_days (coach_id, day) values (:'ca', current_date + 3) on conflict do nothing;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select public.request_session(:'ca', current_date+3, '10:00', 'private', '{}', '{}', null, 1, :'bc1');   -- ERROR: That court is not at your provider.
+select public.request_session(:'ca', current_date+3, '10:00', 'private', '{}', '{}', null, 1, :'oer1') as rq1 \gset
+select '7 request carries the court' t, court_id = :'oer1' as ok from booking_requests where id = :'rq1';   -- t
+reset role; reset request.jwt.claim.sub;
+-- a rental lands on that court first: the coach cannot accept there
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d3';
+insert into rentals (court_id,day,start_time,duration,name) values (:'oer1', current_date+3, '10:00', 60, 'Walk-in');
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.accept_requests(array[:'rq1'::uuid]);   -- ERROR: Oerlikon 1 is taken at 10:00 now. Pick another court.
+select '7 accepted on another court' t, public.accept_requests(array[:'rq1'::uuid], :'oer2');   -- 1
+select '7 slot on Altstetten 1' t, court_id = :'oer2' as ok from slots where request_id = :'rq1';   -- t
+reset role; reset request.jwt.claim.sub;
+-- without a clash the requested court is used
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select public.request_session(:'ca', current_date+3, '12:00', 'private', '{}', '{}', null, 1, :'oer1') as rq2 \gset
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select '7 accepted on the requested court' t, public.accept_requests(array[:'rq2'::uuid]);   -- 1
+select '7 slot on Oerlikon 1' t, court_id = :'oer1' as ok from slots where request_id = :'rq2';   -- t
+-- a slot anna offers at A is not for mia
+insert into slots (coach_id,day,start_time,duration,status,court_id) values (:'ca', current_date+4, '09:00', 60, 'open', :'bc1') returning id as sa \gset
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select public.request_session(:'ca', null, null, 'private', '{}', '{}', :'sa', 1);   -- ERROR: That session is at another provider.
+update players set provider_id = :'prov_a' where email = 'mia@x.ch';            -- ERROR: Only your coach can change that
+reset role; reset request.jwt.claim.sub;
+-- the desk removes anna from B: mia has no provider until anna picks one, and sees anna's remaining places
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d2';
+select '7 anna removed from B' t, public.remove_coach_from_provider(:'prov_b', :'ca') >= 0 as ok;   -- t
+reset role; reset request.jwt.claim.sub;
+select '7 mia lost her provider' t, provider_id is null as ok from players where email = 'mia@x.ch';   -- t
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select '7 mia now sees annas remaining places' t, string_agg(name, ',') from places;    -- Bandeja
+reset role; reset request.jwt.claim.sub;
