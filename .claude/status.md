@@ -1,10 +1,8 @@
-**Standing:** Club self-registration on branch `provider-signup` (PR to review); app-shell tab bar fix on PR #8. Production: 0001–0017 applied, 0018–0019 merged (user pushes), 0020 in the PR. Welcome slides PR #1 awaiting review.
+**Standing:** main has tournaments (0017–0018), player places (0019), club self-registration (0020), level-test quality + balls setting (0021–0022), tab bar fix (PR #13 merged, confirmed on the phone). Welcome slides PR #1 awaiting review.
 **Done recently:**
-- 0020 + UI: clubs register themselves (main admin), place address, desk invitations per place, main admin's place switcher.
-- 0019 + UI: players tied to one provider, place and court picked in the request form, coach accepts on the requested court.
-- 0018 + UI: players report/confirm/dispute scores, desk sets score/walkover/void, close tournament applies doubles Elo and writes rating events, results tables, country rankings, rating curve.
-- Tournaments part 1 merged and migrated (3 Nov).
+- Tab bar: fixed again with every page taller than the screen (iOS lays non-scrolling pages out short).
+- Level test: one quality tap per block (weak/ok/good), suggested score, balls per block in Settings.
+- Clubs register themselves; main admin invites a desk per place; place switcher.
 **Next:**
-- Review fixes on part 2, merge, `supabase db push` for 0018.
-- Player-side place logic; welcome slides PR #1; deferred minors from the tournament reviews.
-**Blocked / needs the user:** merge PR #8 (tab bar) and the provider-signup PR, then `supabase db push --linked --yes -p …` (0018–0020); check the tab bar on the phone.
+- User feedback from real use; deferred minors from the tournament reviews; welcome slides PR #1.
+**Blocked / needs the user:** `supabase db push --linked --yes -p …` for 0018–0022 if not done yet; set the provider's country/city on the desk Places page.
