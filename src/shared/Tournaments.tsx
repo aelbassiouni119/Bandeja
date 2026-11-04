@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import { canConfirm, canReport, courtName, deltaOf, divisionsOf, eligibility, entriesOf, entryById, firstOf, fmtDays, matchStatusText, myEntryIn, nameOf, pairName, pairOfMe, placeName, providerName, regOpen, signed, standings, useTournaments, type TData } from '../lib/tournaments';
 import type { CompetitorCard, Division, Entry, Match, Tournament } from '../lib/types';
-import { errMsg, fmt, fmtDT, hm } from '../lib/util';
+import { COUNTRIES, errMsg, fmt, fmtDT, hm } from '../lib/util';
 import { RatingChart, Sheet, SheetHead, Stepper } from '../ui/kit';
 
 // The Tournaments tab for players and coaches: my profile and ID, upcoming tournaments to register for,
@@ -65,7 +65,6 @@ function ProfileCard({ td, reload }: { td: TData; reload: () => Promise<void> })
   );
 }
 
-const COUNTRIES: [string, string][] = [['CH', 'Switzerland'], ['DE', 'Germany'], ['AT', 'Austria'], ['ES', 'Spain'], ['IT', 'Italy'], ['FR', 'France'], ['NL', 'Netherlands'], ['GB', 'United Kingdom'], ['SE', 'Sweden'], ['PT', 'Portugal']];
 export function RegionSheet({ country: c0, city: ci0, onClose, onSaved, provider }: { country: string; city: string; onClose: () => void; onSaved: () => Promise<void>; provider?: string }) {
   const { toast } = useApp();
   const [country, setCountry] = useState(COUNTRIES.some(([c]) => c === c0) ? c0 : 'CH'); const [city, setCity] = useState(ci0); const [busy, setBusy] = useState(false);

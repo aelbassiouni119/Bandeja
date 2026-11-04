@@ -9,8 +9,9 @@ import { RegionSheet } from '../shared/Tournaments';
 
 // Each place of the provider: its name, opening hours and courts. A place-tied admin sees only their place.
 export function PlacesPage() {
-  const { d, run, reload } = useDesk();
+  const { d, run, reload, place } = useDesk();
   const [name, setName] = useState(''); const [busy, setBusy] = useState(false);
+  const shown = place ? d.places.filter((p) => p.id === place.id) : d.places;   // the main admin may look at one place or all
   const [region, setRegion] = useState(false);
   const wide = d.admin.place_id === null;
   const prov = d.providers[0];
@@ -24,9 +25,9 @@ export function PlacesPage() {
         <div className="muted" style={{ fontSize: 13.5 }}>{prov.country || 'CH'}{prov.city ? `, ${prov.city}` : ''} · players in this country see your tournaments <button className="linkbtn" onClick={() => setRegion(true)}>Change</button></div>
         {region && <RegionSheet provider={prov.id} country={prov.country || 'CH'} city={prov.city || ''} onClose={() => setRegion(false)} onSaved={reload} />}
       </div>}
-      {d.places.map((p) => <PlaceCard key={p.id} p={p} />)}
-      {!d.places.length && <p className="empty">No places yet.</p>}
-      {wide && <div className="panel"><h3>Add a place</h3>
+      {shown.map((p) => <PlaceCard key={p.id} p={p} />)}
+      {!d.places.length && <p className="empty">No places yet. Add your first place below, then its courts and the desk who runs it.</p>}
+      {wide && !place && <div className="panel"><h3>Add a place</h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <input type="text" style={{ flex: '1 1 200px', width: 'auto' }} placeholder="Name, e.g. Oerlikon" aria-label="Place name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
           <button className="btn primary" onClick={add} disabled={busy || name.trim().length < 2}>Add</button>
@@ -39,6 +40,7 @@ const HOURS = TIMES.filter((t) => t.endsWith(':00')).concat('23:00');
 
 function PlaceCard({ p }: { p: Place }) {
   const { d, run } = useDesk();
+  const wide = d.admin.place_id === null;
   const courts = courtsAt(d, p.id);
   const [court, setCourt] = useState(''); const [busy, setBusy] = useState(false);
   const [rename, setRename] = useState<{ kind: 'place' | 'court'; id: string; name: string } | null>(null);
@@ -56,6 +58,8 @@ function PlaceCard({ p }: { p: Place }) {
         <div className="field"><label htmlFor={'cl-' + p.id}>Closes</label><select id={'cl-' + p.id} value={p.close_time.slice(0, 5)} onChange={(e) => setHours(p.open_time.slice(0, 5), e.target.value)}>{HOURS.map((t) => <option key={t}>{t}</option>)}</select></div>
       </div>
       <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>Same hours every day. New sessions and rentals must fit inside them.</p>
+      <div className="field"><label htmlFor={'ad-' + p.id}>Address</label><input type="text" id={'ad-' + p.id} placeholder="Street, postcode and city" defaultValue={p.address || ''} onBlur={(e) => { if ((e.target.value.trim() || null) !== (p.address || null)) run(() => supabase.rpc('set_place_address', { p_place: p.id, p_address: e.target.value }), 'Address saved'); }} /></div>
+      {wide && <DeskList p={p} />}
       <div className="eyebrow">Courts · {courts.length}</div>
       {courts.map((c) => (
         <div className="optrow" key={c.id}><div className="grow"><b>{c.name}</b></div>
@@ -68,6 +72,31 @@ function PlaceCard({ p }: { p: Place }) {
       </div>
       {rename && <RenameSheet {...rename} onClose={() => setRename(null)} />}
       {removing && <RemoveCourtSheet {...removing} onClose={() => setRemoving(null)} />}
+    </div>
+  );
+}
+
+// the desk logins of one place: the main admin invites by email and removes them
+function DeskList({ p }: { p: Place }) {
+  const { d, run } = useDesk();
+  const [email, setEmail] = useState(''); const [busy, setBusy] = useState(false);
+  const desks = d.admins.filter((a) => a.place_id === p.id);
+  const invite = async () => {
+    const em = email.trim().toLowerCase(); if (busy || !em) return;
+    setBusy(true); if (await run(() => supabase.rpc('invite_place_desk', { p_place: p.id, p_email: em }), `${em} can sign up with that address and lands on ${p.name}.`)) setEmail(''); setBusy(false);
+  };
+  return (
+    <div style={{ margin: '8px 0 12px' }}>
+      <div className="eyebrow">Desk · {desks.length}</div>
+      {desks.map((a) => (
+        <div className="optrow" key={a.id}><div className="grow"><b>{a.email}</b> <span className="muted" style={{ fontSize: 12.5 }}>· {a.user_id ? 'signed up' : 'not signed up yet'}</span></div>
+          <button className="btn sm" onClick={() => run(() => supabase.rpc('remove_place_desk', { p_admin: a.id }), `${a.email} removed`)}>Remove</button></div>
+      ))}
+      {!desks.length && <p className="muted" style={{ margin: '4px 0', fontSize: 13 }}>Nobody runs this place yet. Invite the desk by email; they sign up with it and see only this place.</p>}
+      <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+        <input type="email" style={{ flex: 1, width: 'auto' }} placeholder="desk@club.ch" aria-label="Desk email" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') invite(); }} />
+        <button className="btn" onClick={invite} disabled={busy || !email.includes('@')}>Invite desk</button>
+      </div>
     </div>
   );
 }

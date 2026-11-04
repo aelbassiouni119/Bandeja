@@ -59,7 +59,8 @@ export type TestDraft = { coach_id: string; player_id: string; scores: Record<st
 
 export type View = 'coach' | 'player' | 'desk';
 export type Provider = { id: string; name: string; country?: string; city?: string | null };
-export type Place = { id: string; provider_id: string; name: string; timezone: string; open_time: string; close_time: string; position: number };
+export type Place = { id: string; provider_id: string; name: string; timezone: string; open_time: string; close_time: string; position: number; address?: string | null };
+export type VenueAdmin = { id: string; email: string; user_id: string | null; provider_id: string; place_id: string | null };
 export type ProviderCoach = { provider_id: string; coach_id: string; status: 'invited' | 'active' };
 export type Court = { id: string; name: string; place_id: string; position: number };
 export type Busy = { court_id: string; day: string; start_time: string; duration: number; kind: 'session' | 'rental' };
@@ -104,6 +105,7 @@ export type DeskData = {
   views: View[];
   me: { name: string; email: string };
   admin: { provider_id: string; place_id: string | null };   // my admin row: tied to one place or the whole provider
+  admins: VenueAdmin[];       // every desk login of the provider (readable by all its desks)
   providers: Provider[];
   places: Place[];            // the places I administer
   pending: { coach_id: string; name: string; created_at: string }[];   // coaches invited to the provider, not yet accepted

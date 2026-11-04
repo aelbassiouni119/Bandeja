@@ -6,7 +6,7 @@ import { addDays, errMsg, first, fmt, hm, todayIn } from '../lib/util';
 import { courtName } from '../lib/derive';
 import type { Coach, Slot } from '../lib/types';
 import { Shell } from '../ui/Shell';
-import { Appearance, Avatar, Sheet, SheetHead } from '../ui/kit';
+import { Appearance, Avatar, PickTitle, Sheet, SheetHead } from '../ui/kit';
 import { AccountPanel } from '../ui/Account';
 import { InviteSheet, coachInviteText } from '../coach/Players';
 import { CourtsPage } from './Courts';
@@ -14,7 +14,8 @@ import { PlacesPage } from './Places';
 import { TournamentsPage } from './Tournaments';
 
 export function DeskApp() {
-  const { d } = useDesk();
+  const { d, place, setPlace } = useDesk();
+  const main = d.admin.place_id === null && d.places.length > 1;
   return (
     <Shell section="Desk" me={{ name: d.me.name, photo: null, sub: d.me.email, to: '/settings' }} nav={[
       { to: '/calendar', label: 'Courts', icon: 'calendar', badge: d.moves.filter((m) => m.status === 'open').length },
@@ -24,6 +25,8 @@ export function DeskApp() {
       { to: '/tournaments', label: 'Tournaments', icon: 'trophy' },
       { to: '/settings', label: 'Settings', icon: 'settings' },
     ]}>
+      {main && <div style={{ marginBottom: 10 }}><PickTitle as="eyebrow" label="Looking at" value={place?.id || 'all'} onChange={setPlace}
+        options={[{ id: 'all', name: `All places · ${d.providers[0]?.name || ''}` }].concat(d.places.map((p) => ({ id: p.id, name: p.name, detail: p.address || undefined })))} /></div>}
       <Routes>
         <Route path="/calendar" element={<CourtsPage />} />
         <Route path="/coaches" element={<CoachesPage />} />
