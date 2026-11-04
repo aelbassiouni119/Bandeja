@@ -487,3 +487,67 @@ select public.set_score(:'m8', 'confirmed', '[[6,4],[6,3]]');
 select '7 desk set' t, status, score::text, winner = :'e23' as lena_won from matches where id = :'m8';   -- confirmed | [[6, 4], [6, 3]] | t
 reset role;
 select '7 all four told' t, count(*) from notifications where kind = 'tourney_score' and text like 'The desk set%';   -- 4
+-- ---------------------------------------------------------------- 8. closing moves the points
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.close_tournament(:'t1');                                       -- ERROR: 7 matches still need a score.
+select public.close_tournament(:'t8') as closed \gset
+select '8 players updated' t, :closed as n;                                  -- 4
+select '8 finished' t, status from tournaments where id = :'t8';             -- finished
+reset role;
+-- Lena 1150 & Nora 1300 (avg 1225) beat Marco 850 & Omar 1000 (avg 925) 6-4 6-3:
+-- expected 0.849020, margin 1 + 0.5*5/19 = 1.131579, change 32*1.131579*0.150980 = 5.47
+select '8 ratings' t, name, rating, matches_played from competitors where id in (:'lena', :'nora', :'marco', :'omar') order by name;
+--   Lena H 1155.47 1 | Marco B 844.53 1 | Nora F 1305.47 1 | Omar O 994.53 1
+select '8 events' t, count(*), min(before), max(after) from rating_events where tournament_id = :'t8';   -- 4 | 850.00 | 1305.47
+select '8 untouched player unchanged' t, rating from competitors where id = :'paul';    -- 1000.00
+select '8 players told' t, count(*) from notifications where kind = 'tourney_result';  -- 4
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.close_tournament(:'t8');                                       -- ERROR: That tournament is already closed.
+select public.set_score(:'m8', 'void');                                      -- ERROR: That tournament is closed.
+reset role;
+-- deltas are visible to players of the country; events only to their owner
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+select '8 marco sees deltas' t, count(*), min(delta) from public.tournament_deltas(:'t8');   -- 4 | -5.47
+select '8 marco sees only his events' t, count(*) from rating_events;                        -- 1
+select '8 ranking' t, rank, name, rating from public.country_ranking('CH', 2);               -- 1 Nora F 1305 | 2 C? Player 1225
+select '8 my rank' t, public.my_rank() > 10 as ok;                                           -- t
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+select '8 paul DE ranking' t, count(*) from public.country_ranking('DE', 100);  -- 1
+reset role;
+-- walkover and void: Lena & Nora lose by walkover (K still 32, margin 1); the two void matches move nobody
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.create_tournament(:'prov_a', :'place_a1', 'Walkover Cup', array[current_date+90], '09:00', '12:00', array[:'ca1'::uuid, :'ca2'::uuid], 60, 1, 6, false, now() + interval '7 days', '[{"name":"Open","min":0,"max":9999,"pairs":3}]') as t9 \gset
+select public.publish_tournament(:'t9');
+reset role;
+select id as div9 from divisions where tournament_id = :'t9' \gset
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.register_pair(:'div9', :'tag_nora') as e25 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select public.answer_entry(:'e25', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+select public.register_pair(:'div9', :'tag_omar') as e26 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a4';
+select public.answer_entry(:'e26', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select public.register_pair(:'div9', :'tag_c2') as e27 \gset
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
+select public.answer_entry(:'e27', true);
+reset role;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.close_registration(:'t9');
+select '8 three matches' t, public.generate_matches(:'t9');                  -- 3
+select public.set_score((select id from matches where tournament_id = :'t9' and :'e25' in (entry_a, entry_b) and :'e26' in (entry_a, entry_b)), 'walkover', null, :'e26');
+select public.set_score((select id from matches where tournament_id = :'t9' and :'e25' in (entry_a, entry_b) and :'e27' in (entry_a, entry_b)), 'void');
+select public.set_score((select id from matches where tournament_id = :'t9' and :'e26' in (entry_a, entry_b) and :'e27' in (entry_a, entry_b)), 'void');
+select public.close_tournament(:'t9') as closed9 \gset
+reset role;
+select '8 walkover counted, void not' t, :closed9 as players_updated;         -- 4
+-- us (1155.47+1305.47)/2 = 1230.47, them (844.53+994.53)/2 = 919.53, expected 0.8569, change -32*0.8569 = -27.42
+select '8 lena after walkover loss' t, rating, matches_played from competitors where id = :'lena';   -- 1128.05 | 2
+select '8 c1 unchanged by void' t, matches_played from competitors c join auth.users u on u.id = c.user_id where u.email = 'c1@x.ch';   -- 0

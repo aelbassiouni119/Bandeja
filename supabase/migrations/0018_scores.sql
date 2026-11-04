@@ -114,3 +114,84 @@ begin
 end $$;
 revoke execute on function public.report_score(uuid, jsonb), public.confirm_score(uuid, boolean, text), public.set_score(uuid, text, jsonb, uuid) from public, anon;
 grant execute on function public.report_score(uuid, jsonb), public.confirm_score(uuid, boolean, text), public.set_score(uuid, text, jsonb, uuid) to authenticated;
+
+-- ---------------------------------------------------------------- B. closing moves the points; rankings
+create table public.rating_events (
+  id            uuid primary key default gen_random_uuid(),
+  competitor_id uuid not null references public.competitors(id) on delete cascade,
+  tournament_id uuid references public.tournaments(id) on delete set null,
+  match_id      uuid references public.matches(id) on delete set null,
+  before        numeric(7,2) not null,
+  after         numeric(7,2) not null,
+  delta         numeric(7,2) not null,
+  created_at    timestamptz not null default now()
+);
+create index rating_events_competitor on public.rating_events (competitor_id, created_at);
+alter table public.rating_events enable row level security;
+create policy rating_events_mine on public.rating_events for select to authenticated using (competitor_id = (select public.my_competitor_id()));
+grant select on public.rating_events to authenticated;
+
+-- Doubles Elo. A pair is the average of its players; every match of the tournament uses the ratings as they were when
+-- the tournament closes (frozen in "pre"), so the order of matches does not matter. Walkover: result 1/0, margin 1.
+-- Void: nobody moves. Returns the number of players whose rating moved.
+create or replace function public.close_tournament(p_tournament uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare t tournaments; open_n int; m record; ra numeric; rb numeric; ea numeric; margin numeric; won int; lost int; x record; n int;
+begin
+  select * into t from tournaments where id = p_tournament and place_id in (select public.my_place_ids()) for update;
+  if t.id is null then raise exception 'Not your tournament.'; end if;
+  if t.status = 'finished' then raise exception 'That tournament is already closed.'; end if;
+  if t.status <> 'generated' then raise exception 'Set the matches first.'; end if;
+  select count(*) into open_n from matches where tournament_id = t.id and status in ('scheduled', 'reported');
+  if open_n > 0 then raise exception '% match(es) still need a score.', open_n; end if;
+  drop table if exists pre;
+  create temp table pre (competitor_id uuid primary key, rating numeric, played int, cur numeric, k numeric, cnt int default 0) on commit drop;
+  insert into pre select c.id, c.rating, c.matches_played, c.rating, case when c.matches_played < 10 then 32 else 20 end, 0
+    from competitors c where c.id in (select unnest(array[e.p1, e.p2]) from entries e join divisions d on d.id = e.division_id where d.tournament_id = t.id and e.status = 'accepted');
+  for m in select mt.*, a.p1 as a1, a.p2 as a2, b.p1 as b1, b.p2 as b2 from matches mt join entries a on a.id = mt.entry_a join entries b on b.id = mt.entry_b
+           where mt.tournament_id = t.id and mt.status in ('confirmed', 'walkover') order by mt.day, mt.start_time, mt.id loop
+    select (pa1.rating + pa2.rating) / 2, (pb1.rating + pb2.rating) / 2 into ra, rb
+      from pre pa1, pre pa2, pre pb1, pre pb2 where pa1.competitor_id = m.a1 and pa2.competitor_id = m.a2 and pb1.competitor_id = m.b1 and pb2.competitor_id = m.b2;
+    ea := 1 / (1 + power(10::numeric, (rb - ra) / 400));
+    if m.status = 'walkover' then margin := 1;
+    else
+      select coalesce(sum((s->>0)::int), 0), coalesce(sum((s->>1)::int), 0) into won, lost from jsonb_array_elements(m.score) s;
+      margin := 1 + 0.5 * abs(won - lost) / greatest(won + lost, 1);
+    end if;
+    for x in select unnest(array[m.a1, m.a2]) cid, (case when m.winner = m.entry_a then 1 else 0 end) - ea as diff
+             union all select unnest(array[m.b1, m.b2]), (case when m.winner = m.entry_b then 1 else 0 end) - (1 - ea) loop
+      insert into rating_events (competitor_id, tournament_id, match_id, before, after, delta)
+        select x.cid, t.id, m.id, round(p.cur, 2), round(p.cur + p.k * margin * x.diff, 2), round(p.k * margin * x.diff, 2) from pre p where p.competitor_id = x.cid;
+      update pre set cur = round(cur + k * margin * x.diff, 2), cnt = cnt + 1 where competitor_id = x.cid;
+    end loop;
+  end loop;
+  update competitors c set rating = p.cur, matches_played = c.matches_played + p.cnt from pre p where p.competitor_id = c.id and p.cnt > 0;
+  update tournaments set status = 'finished' where id = t.id;
+  select count(*) into n from pre where cnt > 0;
+  perform public.notify_competitor(p.competitor_id, 'tourney_result',
+      t.name || ' is closed. You ' || case when p.cur >= p.rating then 'gained ' else 'lost ' end || round(abs(p.cur - p.rating))::int || ' points, now ' || round(p.cur)::int || '.', 'tournament', t.id)
+    from pre p where p.cnt > 0;
+  return n;
+end $$;
+
+-- how everyone's points moved in a tournament I may see
+create or replace function public.tournament_deltas(p_tournament uuid) returns table (competitor_id uuid, delta numeric, after numeric)
+language sql stable security definer set search_path = public as $$
+  select competitor_id, sum(delta), (array_agg(after order by created_at desc, id desc))[1]
+  from rating_events where tournament_id = p_tournament and p_tournament in (select public.visible_tournament_ids()) group by competitor_id
+$$;
+
+create or replace function public.country_ranking(p_country text, p_limit int default 100)
+returns table (rank int, id uuid, tag text, name text, city text, rating int, matches_played int)
+language sql stable security definer set search_path = public as $$
+  select row_number() over (order by c.rating desc, c.matches_played desc, c.name)::int, c.id, c.tag, c.name, c.city, round(c.rating)::int, c.matches_played
+  from competitors c where c.country = upper(p_country) order by 1 limit greatest(1, least(p_limit, 500))
+$$;
+create or replace function public.my_rank() returns int
+language sql stable security definer set search_path = public as $$
+  select r.rank from competitors me, lateral (
+    select row_number() over (order by c.rating desc, c.matches_played desc, c.name)::int as rank, c.id from competitors c where c.country = me.country) r
+  where me.user_id = auth.uid() and r.id = me.id
+$$;
+revoke execute on function public.close_tournament(uuid), public.tournament_deltas(uuid), public.country_ranking(text, int), public.my_rank() from public, anon;
+grant execute on function public.close_tournament(uuid), public.tournament_deltas(uuid), public.country_ranking(text, int), public.my_rank() to authenticated;
