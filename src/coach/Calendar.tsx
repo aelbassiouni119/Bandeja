@@ -100,7 +100,7 @@ function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boole
     return (
       <div className="rqb" key={r.id}>
         <div className="rq">
-          <span className="trunc"><span className="num">{hm(r.start_time)}</span> {first(nameOf(d, r.player_id))}{grp ? ` · Group of ${r.seats}` : ''}</span>
+          <span className="trunc"><span className="num">{hm(r.start_time)}</span> {first(nameOf(d, r.player_id))}{grp ? ` · Group of ${r.seats}` : ''}{r.court_id ? <span className="muted"> · {courtName(d, r.court_id)}</span> : null}</span>
           <span className="acts">{can && <button className="mini ok" aria-label={'Accept ' + nameOf(d, r.player_id)} onClick={() => accept([r.id])}>✓</button>}
             {grp && t < r.seats && <button className="mini" aria-label={'Add a player to ' + nameOf(d, r.player_id) + "'s session"} onClick={() => setAssign(r)}>+</button>}
             <button className="mini" aria-label={'Decline ' + nameOf(d, r.player_id)} onClick={() => decline(r)}>×</button></span>

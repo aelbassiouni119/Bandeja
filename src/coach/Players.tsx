@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
+import type { Player } from '../lib/types';
 import { errMsg, first, fmt, lv, rel, short } from '../lib/util';
 import { assessOf, flagsOf, groupName, groupsOf, historyOf, reviewsOf, snapshot, testState } from '../lib/derive';
 import { Avatar, Breakdown, Icon, LevelChart, Pick, SessCard, Sheet, SheetHead, SkillBars, Stepper, tipsOf } from '../ui/kit';
@@ -53,9 +54,11 @@ export function PlayerList() {
 }
 
 function AddPlayer({ onClose }: { onClose: () => void }) {
-  const { d, today, reload, toast } = useApp();
+  const { d, today, reload, toast, place } = useApp();
   const ui = useCoachUI(); const nav = useNavigate();
   const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [level, setLevel] = useState('2');
+  const myProviders = d.providers.filter((pr) => d.links.some((l) => l.provider_id === pr.id && l.status === 'active'));
+  const [provider, setProvider] = useState(place?.provider_id || myProviders[0]?.id || '');
   const [groups, setGroups] = useState<string[]>([]); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const [invite, setInvite] = useState<{ name: string; email: string } | null>(null);
   async function add(test: boolean) {
@@ -65,7 +68,7 @@ function AddPlayer({ onClose }: { onClose: () => void }) {
     if (d.players.some((p) => p.email === em)) { setErr('A player with that email already exists.'); return; }
     setBusy(true); setErr('');
     try {
-      const { data, error } = await supabase.from('players').insert({ coach_id: d.coach.id, name: n, email: em, level: Number(level), since: today }).select('id').single();
+      const { data, error } = await supabase.from('players').insert({ coach_id: d.coach.id, name: n, email: em, level: Number(level), since: today, ...(provider ? { provider_id: provider } : {}) }).select('id').single();
       if (error) throw error;
       const h = await supabase.from('level_history').insert({ coach_id: d.coach.id, player_id: data.id, day: today, level: Number(level) }); if (h.error) throw h.error;
       if (groups.length) { const g = await supabase.from('group_members').insert(groups.map((gid) => ({ group_id: gid, player_id: data.id, coach_id: d.coach.id }))); if (g.error) throw g.error; }
@@ -82,12 +85,30 @@ function AddPlayer({ onClose }: { onClose: () => void }) {
       <div className="field"><label htmlFor="a-email">Email <span className="help">They create their account with this address</span></label><input type="email" id="a-email" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
       <div className="field"><label htmlFor="a-lvl">Starting level <span className="help">Only used if you skip the level test</span></label>
         <select id="a-lvl" value={level} onChange={(e) => setLevel(e.target.value)}>{[1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6].map((v) => <option key={v} value={v}>{lv(v)}</option>)}</select></div>
+      {myProviders.length > 1 && <div className="field"><label htmlFor="a-prov">Provider <span className="help">Where they book: only this provider's places</span></label>
+        <select id="a-prov" value={provider} onChange={(e) => setProvider(e.target.value)}>{myProviders.map((pr) => <option key={pr.id} value={pr.id}>{pr.name}</option>)}</select></div>}
       {d.groups.length > 0 && <div className="field"><span className="lbl">Groups <span className="help">Optional</span></span>
         <Pick options={d.groups.map((g) => [g.id, g.name] as [string, string])} value={groups} onChange={(g) => setGroups(groups.includes(g) ? groups.filter((x) => x !== g) : [...groups, g])} /></div>}
       {err && <p className="err">{err}</p>}
       <div className="sheet-foot"><button className="btn" onClick={onClose}>Cancel</button>
         <div className="r"><button className="btn" disabled={busy} onClick={() => add(false)}>Add without test</button><button className="btn primary" disabled={busy} onClick={() => add(true)}>Add &amp; start level test</button></div></div>
     </Sheet>
+  );
+}
+
+// which provider the player books at; shown when the coach works for more than one
+function ProviderLine({ p }: { p: Player }) {
+  const { d, run } = useApp();
+  const mine = d.providers.filter((pr) => d.links.some((l) => l.provider_id === pr.id && l.status === 'active'));
+  if (mine.length < 2 && p.provider_id) return null;
+  if (!mine.length) return null;
+  return (
+    <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>Books at{' '}
+      <select aria-label="Provider" value={p.provider_id || ''} onChange={(e) => run(() => supabase.from('players').update({ provider_id: e.target.value || null }).eq('id', p.id), 'Saved')}>
+        {!p.provider_id && <option value="">pick a provider</option>}
+        {mine.map((pr) => <option key={pr.id} value={pr.id}>{pr.name}</option>)}
+      </select>
+    </div>
   );
 }
 
@@ -139,7 +160,8 @@ export function PlayerPage() {
       <div className="phead">
         <Avatar name={p.name} path={p.photo_path} size="lg" />
         <div className="who"><h2>{p.name}</h2>{p.own_name && p.own_name !== p.name && <div className="muted">Goes by {p.own_name}</div>}<div className="muted">Training since {short(p.since)} · {rv.length} session{rv.length === 1 ? '' : 's'} reviewed</div>
-          {gs.length > 0 && <div className="gchips">{gs.map((g) => <span className="gtag" key={g.id}>{g.name}</span>)}</div>}</div>
+          {gs.length > 0 && <div className="gchips">{gs.map((g) => <span className="gtag" key={g.id}>{g.name}</span>)}</div>}
+          <ProviderLine p={p} /></div>
         <Stepper label="Level" value={p.level} display={lv(p.level)} min={1} max={7} step={0.1} onChange={setLevel} />
         <button className="btn primary" onClick={() => ui.review({ pids: [p.id] })}>Review session</button>
       </div>
