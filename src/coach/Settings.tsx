@@ -135,6 +135,8 @@ function TestEditor() {
             onBlur={(e) => { const v = Number(e.target.value); if (v !== b && !setBand(k, v)) e.target.value = String(b); }} /></label>
         ))}</div>
       </div>
+      <div className="srow-set" style={{ borderTop: 0, padding: 0 }}><span>Balls fed per block <span className="help">The counters in the test run up to this number</span></span>
+        <Stepper label="" value={c.test_balls || 10} min={3} max={50} onChange={(v) => run(() => supabase.from('coaches').update({ test_balls: v }).eq('id', c.id), 'Saved')} /></div>
       <div className="srow-set" style={{ borderTop: 0, padding: 0 }}><span>Decimal added per point above a band's floor</span>
         <input type="number" step={0.01} min={0} max={1} defaultValue={c.band_step} style={{ width: 96 }} aria-label="Decimal per point"
           onBlur={(e) => { const v = Number(e.target.value); if (v >= 0 && v <= 1 && v !== c.band_step) run(() => supabase.from('coaches').update({ band_step: v }).eq('id', c.id), 'Saved'); }} /></div>

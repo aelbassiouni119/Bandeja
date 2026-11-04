@@ -25,11 +25,12 @@ export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: bo
   const close = () => { if (!saved.current && (Object.keys(scores).length || Object.keys(fed).length || Object.keys(press).length)) toast(`Paused. Continue ${first(p.name)}'s test from the Players tab.`); onClose(); };
   const [result, setResult] = useState(false);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const balls = d.coach.test_balls || 10;
   const skills = d.skills, maxPts = skills.reduce((t, s) => t + s.weight * 5, 0);
   const done = skills.filter((s) => scores[s.name]).length, partial = skills.reduce((t, s) => t + (scores[s.name] || 0) * s.weight, 0);
   const r = levelFrom(scores, skills, d.coach);
   const weights = Object.fromEntries(skills.map((s) => [s.name, s.weight]));
-  const bump = (set: typeof setFed, k: string, delta: number, cap = 10) => { touch(); set((o) => ({ ...o, [k]: o[k] == null ? (delta > 0 ? 1 : 0) : Math.min(cap, Math.max(0, o[k] + delta)) })); };
+  const bump = (set: typeof setFed, k: string, delta: number, cap = balls) => { touch(); set((o) => ({ ...o, [k]: o[k] == null ? (delta > 0 ? 1 : 0) : Math.min(cap, Math.max(0, o[k] + delta)) })); };
 
   async function save(apply: boolean) {
     setBusy(true); setErr('');
@@ -81,7 +82,7 @@ export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: bo
           <li>Pressure, 15–20 min. Same skills with more pace, depth and direction changes.</li>
           <li>Live play, 15 min. Patterns or points (2 vs 1, live rallies) for decisions and positioning.</li>
         </ol>
-        <p>Feed 10 balls per drill and count the ones that came back with − and +. After the block, one tap for how they came back: weak, ok or good. The app suggests a score from that; the final 1–5 is yours. Between two descriptions? Take the lower one.</p>
+        <p>Feed {balls} balls per drill and count the ones that came back with − and +. After the block, one tap for how they came back: weak, ok or good. The app suggests a score from that; the final 1–5 is yours. Between two descriptions? Take the lower one.</p>
       </details>
       {skills.map((s) => {
         const v = scores[s.name] || 0;
@@ -93,7 +94,7 @@ export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: bo
                 <div className="cnt col" key={l}>
                   <div className="cnt-row"><span>{l}</span><span className="cbtns">
                     <button type="button" className="icon-btn" aria-label={`${l}: one less`} onClick={() => bump(set, s.name, -1)}>−</button>
-                    <span className="num">{obj[s.name] == null ? '–' : obj[s.name]}/10</span>
+                    <span className="num">{obj[s.name] == null ? '–' : obj[s.name]}/{balls}</span>
                     <button type="button" className="icon-btn" aria-label={`${l}: one more`} onClick={() => bump(set, s.name, 1)}>+</button>
                   </span></div>
                   <div className="qual" role="group" aria-label={`${l}: how they came back`}>
@@ -104,7 +105,7 @@ export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: bo
                 </div>
               ))}
             </div>
-            {(() => { const sg = suggestScore(fed[s.name], fedQ[s.name], press[s.name], pressQ[s.name]); return sg != null && sg !== v ? (
+            {(() => { const sg = suggestScore(fed[s.name], fedQ[s.name], press[s.name], pressQ[s.name], balls); return sg != null && sg !== v ? (
               <button type="button" className="linkbtn" style={{ alignSelf: 'flex-start', fontSize: 13 }} onClick={() => { touch(); setScores({ ...scores, [s.name]: sg }); }}>Suggested from the counts: {sg} · tap to use</button>
             ) : null; })()}
             <div className="five">{[1, 2, 3, 4, 5].map((n) => (

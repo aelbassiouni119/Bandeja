@@ -4,6 +4,7 @@ export type Coach = {
   id: string; user_id: string | null; email: string; name: string; photo_path: string | null; timezone: string;
   slot_len: number; priority_hours: number; off_day_min: number; cutoff_days: number;
   max_day: number; max_week: number; wa_template: string; bands: number[]; band_step: number; last_court_id: string | null;
+  test_balls?: number;   // balls fed per block in the level test (0022); 10 before that
 };
 export type Notif = { slots: boolean; reminders: boolean; reviews: boolean; invites: boolean };
 export type Player = {
