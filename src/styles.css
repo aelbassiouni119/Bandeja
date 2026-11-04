@@ -30,6 +30,7 @@ button{cursor:pointer}
 .sub{margin:2px 0 0;font-size:14px}
 
 /* top bar */
+.side{display:contents}   /* phones: header and tab bar are placed on their own; desktop: the sidebar */
 .topbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--bg);border-bottom:1px solid var(--line)}
 .bar-in{max-width:1180px;margin:0 auto;display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-block:12px 6px;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
@@ -470,8 +471,9 @@ details.guide{border-radius:var(--r)}
 @media (max-width:560px){.sheet{margin:0;height:100%;border-radius:0;border:0}.asum{border-radius:0}.toast{left:16px;right:16px}.h2,.phead h2{font-size:24px}}
 @media (min-width:1000px){
   body::before{display:none}
-  .topbar{position:fixed;top:0;left:0;bottom:0;width:248px;border-bottom:0;border-right:1px solid var(--line);background:var(--side);display:flex;flex-direction:column;gap:6px;overflow-y:auto;
+  .side{display:flex;position:fixed;top:0;left:0;bottom:0;width:248px;border-right:1px solid var(--line);background:var(--side);flex-direction:column;gap:6px;overflow-y:auto;z-index:20;
     padding:calc(18px + env(safe-area-inset-top,0px)) 14px calc(16px + env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-left,0px))}
+  .topbar{display:contents}
   .bar-in{display:contents}
   .brand{order:0;margin:0 0 18px;padding:2px 8px;flex-wrap:wrap;row-gap:8px}
   .navlbl{display:block;order:-1;padding:0 10px 6px;font-size:12.5px;font-weight:500;color:var(--faint)}

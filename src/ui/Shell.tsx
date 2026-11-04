@@ -9,6 +9,7 @@ export type NavItem = { to: string; label: string; icon: string; badge?: number;
 export function Shell({ section, nav, me, children }: { section: string; nav: NavItem[]; me: { name: string; photo: string | null; sub: string; to: string }; children: ReactNode }) {
   return (
     <>
+      <div className="side">
       <header className="topbar">
         <div className="bar-in">
           <div className="brand"><BrandMark /><b>Bandeja</b></div>
@@ -18,16 +19,18 @@ export function Shell({ section, nav, me, children }: { section: string; nav: Na
             <span className="who"><b>{me.name}</b><span>{me.sub}</span></span>
           </NavLink>
         </div>
-        <nav className="tabs" aria-label="Sections">
-          <span className="navlbl">{section}</span>
-          {nav.map((n) => (
-            <NavLink key={n.to} to={n.to} className="nav">
-              <Icon n={n.icon} /><span>{n.label}</span>
-              {!!n.badge && <span className={'count' + (n.alert ? ' alert' : '')}>{n.badge}</span>}
-            </NavLink>
-          ))}
-        </nav>
       </header>
+      {/* The tab bar sits outside the sticky header: a fixed element inside a sticky one is placed wrongly by iOS on short pages. */}
+      <nav className="tabs" aria-label="Sections">
+        <span className="navlbl">{section}</span>
+        {nav.map((n) => (
+          <NavLink key={n.to} to={n.to} className="nav">
+            <Icon n={n.icon} /><span>{n.label}</span>
+            {!!n.badge && <span className={'count' + (n.alert ? ' alert' : '')}>{n.badge}</span>}
+          </NavLink>
+        ))}
+      </nav>
+      </div>
       <main>{children}</main>
     </>
   );
