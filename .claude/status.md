@@ -1,8 +1,8 @@
-**Standing:** Tournaments part 1 on branch `tournaments` (PR pending review); production has 0001–0016. Welcome slides PR #1 awaiting review.
+**Standing:** Tournaments part 2 on branch `tournaments-2` (PR to open/review); production has 0001–0017 and the part-1 UI (PR #3 merged 3 Nov). Welcome slides PR #1 awaiting review.
 **Done recently:**
-- 0017 + UI: competitor profiles (ID, seeded rating), provider country, desk creates/publishes tournaments with divisions, pair registration with partner accept, generated round-robin schedule blocking courts.
-- Providers and places merged and deployed (3 Nov).
+- 0018 + UI: players report/confirm/dispute scores, desk sets score/walkover/void, close tournament applies doubles Elo and writes rating events, results tables, country rankings, rating curve.
+- Tournaments part 1 merged and migrated (3 Nov).
 **Next:**
-- Tournaments part 2: score entry with opponent confirmation, walkover/void, close tournament and update points, rankings, profile curve.
-- Player-side place logic; welcome slides PR #1.
-**Blocked / needs the user:** review/merge of the tournaments PR, then `supabase db push --linked --yes -p …` for 0017.
+- Review fixes on part 2, merge, `supabase db push` for 0018.
+- Player-side place logic; welcome slides PR #1; deferred minors from the tournament reviews.
+**Blocked / needs the user:** review/merge of the part-2 PR, then `supabase db push --linked --yes -p …` for 0018; set the provider's country/city on the desk Places page.
