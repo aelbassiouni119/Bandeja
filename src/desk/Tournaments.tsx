@@ -12,13 +12,13 @@ const STATUS: Record<Tournament['status'], string> = { draft: 'Draft', open: 'Op
 
 // The desk runs tournaments at its places: create, publish, watch the pairs come in, generate the matches.
 export function TournamentsPage() {
-  const { d } = useDesk();
+  const { d, place } = useDesk();
   const { td, err, reload } = useTournaments();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Tournament | null>(null);
   if (err) return <p className="err">{err}</p>;
   if (!td) return <p className="muted">Loading…</p>;
-  const myPlaceIds = d.places.map((p) => p.id);
+  const myPlaceIds = (place ? [place] : d.places).map((p) => p.id);
   const mine = td.tournaments.filter((t) => myPlaceIds.includes(t.place_id));
   const groups: [string, Tournament[]][] = [['Running', mine.filter((t) => t.status === 'generated')], ['Taking registrations', mine.filter((t) => t.status === 'open' || t.status === 'closed')], ['Drafts', mine.filter((t) => t.status === 'draft')], ['Finished', mine.filter((t) => t.status === 'finished')]];
   return (

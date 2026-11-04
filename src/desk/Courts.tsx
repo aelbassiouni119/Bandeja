@@ -11,7 +11,8 @@ const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
 // One day, one column per court. Tap empty space to rent the court, a rental to edit it, a session to see who's in it.
 export function CourtsPage() {
-  const { d, today, place, setPlace } = useDesk();
+  const { d, today, place: chosen, setPlace } = useDesk();
+  const place = chosen || d.places[0] || null;   // "all places" has no single timetable: show the first
   const [day, setDay] = useState(today);
   const [rent, setRent] = useState<{ r?: Rental; court: string; time: string } | null>(null);
   const [sess, setSess] = useState<Slot | null>(null);

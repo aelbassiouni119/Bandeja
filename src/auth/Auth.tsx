@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
-import { errMsg } from '../lib/util';
+import { COUNTRIES, errMsg } from '../lib/util';
 import { BrandMark } from '../ui/kit';
 
 type Mode = 'signin' | 'signup' | 'forgot';
@@ -93,20 +93,55 @@ export function NewPassword({ onDone }: { onDone: () => void }) {
 }
 
 export function NotLinked({ email }: { email: string }) {
+  const [club, setClub] = useState(false);
   return (
     <div className="auth">
       <div className="auth-card">
         <div className="brand"><BrandMark /><b>Bandeja</b></div>
         <h1>Almost there</h1>
-        <div className="panel">
-          <p style={{ margin: 0 }}>You're signed in as <b>{email}</b>, but your coach hasn't added this email yet.</p>
-          <p className="muted" style={{ margin: 0, fontSize: 14 }}>Ask your coach to add you with exactly this address. Then reload this page.</p>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn primary" onClick={() => window.location.reload()}>Reload</button>
-            <button className="btn" onClick={() => supabase.auth.signOut()}>Sign out</button>
-          </div>
-        </div>
+        {club ? <RegisterClub onBack={() => setClub(false)} /> : (
+          <>
+            <div className="panel">
+              <p style={{ margin: 0 }}>You're signed in as <b>{email}</b>, but nobody has added this email yet.</p>
+              <p className="muted" style={{ margin: 0, fontSize: 14 }}>Players and coaches: ask your coach or your club to add you with exactly this address, then reload.</p>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn primary" onClick={() => window.location.reload()}>Reload</button>
+                <button className="btn" onClick={() => supabase.auth.signOut()}>Sign out</button>
+              </div>
+            </div>
+            <div className="panel">
+              <p style={{ margin: 0 }}><b>Run a padel club?</b></p>
+              <p className="muted" style={{ margin: 0, fontSize: 14 }}>Register it here. You become its main admin: you add the places and courts and invite a desk login for each place.</p>
+              <button className="btn" onClick={() => setClub(true)}>Register your club</button>
+            </div>
+          </>
+        )}
       </div>
     </div>
+  );
+}
+
+// The club's name and where it is; the signed-in person becomes its main admin.
+function RegisterClub({ onBack }: { onBack: () => void }) {
+  const [name, setName] = useState(''); const [country, setCountry] = useState('CH'); const [city, setCity] = useState('');
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const go = async (e: FormEvent) => {
+    e.preventDefault(); if (busy) return; setBusy(true); setErr('');
+    const r = await supabase.rpc('register_provider', { p_name: name.trim(), p_country: country, p_city: city.trim() || null });
+    if (r.error) { setErr(errMsg(r.error)); setBusy(false); return; }
+    window.location.reload();
+  };
+  return (
+    <form className="panel" onSubmit={go}>
+      <div className="field"><label htmlFor="rc-name">Club name</label><input type="text" id="rc-name" autoFocus placeholder="e.g. JPadel" value={name} onChange={(e) => setName(e.target.value)} /></div>
+      <div className="field"><label htmlFor="rc-country">Country</label><select id="rc-country" value={country} onChange={(e) => setCountry(e.target.value)}>{COUNTRIES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></div>
+      <div className="field"><label htmlFor="rc-city">City <span className="help">Optional</span></label><input type="text" id="rc-city" placeholder="e.g. Zürich" value={city} onChange={(e) => setCity(e.target.value)} /></div>
+      <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>Next you add your places with their address, hours and courts, and invite the desk of each place.</p>
+      {err && <p className="err">{err}</p>}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button type="button" className="btn" onClick={onBack}>Back</button>
+        <button type="submit" className="btn primary" disabled={busy || name.trim().length < 2}>Register</button>
+      </div>
+    </form>
   );
 }

@@ -78,3 +78,5 @@ export const errMsg = (e: unknown) => {
   const m = (e as { message?: string })?.message || String(e);
   return m.replace(/^.*?ERROR:\s*/, '');
 };
+
+export const COUNTRIES: [string, string][] = [['CH', 'Switzerland'], ['DE', 'Germany'], ['AT', 'Austria'], ['ES', 'Spain'], ['IT', 'Italy'], ['FR', 'France'], ['NL', 'Netherlands'], ['GB', 'United Kingdom'], ['SE', 'Sweden'], ['PT', 'Portugal']];
