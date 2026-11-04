@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Request, Slot } from '../lib/types';
-import { addDays, D, first, fmt, fmtDT, hm, short, TIMES, WD, WDL, weekOf } from '../lib/util';
+import { addDays, D, first, fmt, fmtDT, hm, short, timesFor, WD, WDL, weekOf } from '../lib/util';
 import { anyCourtFree, courtFree, courtsAt, courtName, groupName, placeOfCourt, inPriority, isWork, limitHit, matesOf, myRequestFor, nameOf, offState, openGroupRequests, partyText, photoOf, releaseOf, reqParty, seatsTaken, slotKey, slotParty, upcomingFor, weekUsed } from '../lib/derive';
 import { Avatar, Pick, Sheet, SheetHead } from '../ui/kit';
 import { CourtsSheet } from '../ui/CourtsSheet';
@@ -194,8 +194,10 @@ function RequestForm() {
   const [time, setTime] = useState('18:00');
   const [placeId, setPlaceId] = useState(d.places[0]?.id || '');
   const courtsHere = courtsAt(d, placeId || null);
+  const placeHere = d.places.find((p) => p.id === placeId) || null;
+  const times = timesFor(placeHere, d.coach.slot_len);   // inside the place's opening hours
   const [courtId, setCourtId] = useState('');   // '' = any free court at the place, the coach picks
-  const pickPlace = (id: string) => { setPlaceId(id); setCourtId(''); };
+  const pickPlace = (id: string) => { setPlaceId(id); setCourtId(''); const tt = timesFor(d.places.find((p) => p.id === id) || null, d.coach.slot_len); if (!tt.includes(time)) setTime(tt[0] || time); };
   const free = (t: string) => !day || (courtId ? courtFree(d, courtId, day, t, d.coach.slot_len) : anyCourtFree(d, day, t, d.coach.slot_len, placeId || null));
   const [kind, setKind] = useState<'private' | 'group'>('private');
   const [party, setParty] = useState<Party>({ party: [], guests: [] });
@@ -219,7 +221,7 @@ function RequestForm() {
     const o = offState(d, day), dn = WDL[D(day).getDay()];
     // other players' requests may not be on this device yet, so don't promise a count
     const msg = isWork(d, day) ? 'Request sent to your coach' : o.n + 1 >= o.min ? `Request sent. ${dn} now has enough requests.` : `Request sent. ${first(d.coach.name)} opens ${dn} once ${o.min} are requested.`;
-    const ok = await run(() => supabase.rpc('request_session', { p_coach: d.coach.id, p_day: day, p_time: time, p_kind: kind, p_party: kind === 'group' ? party.party : [], p_guests: kind === 'group' ? party.guests : [], p_slot: null, p_seats: kind === 'group' ? seatsFor(party, openTo) : 1, p_court: courtId || null }), msg);
+    const ok = await run(() => supabase.rpc('request_session', { p_coach: d.coach.id, p_day: day, p_time: time, p_kind: kind, p_party: kind === 'group' ? party.party : [], p_guests: kind === 'group' ? party.guests : [], p_slot: null, p_seats: kind === 'group' ? seatsFor(party, openTo) : 1, p_court: courtId || null, p_place: placeId || null }), msg);
     if (ok) { setDay(null); setParty({ party: [], guests: [] }); setOpenTo(false); }
   };
   return (
@@ -233,7 +235,7 @@ function RequestForm() {
         {courtsHere.length > 1 && <div className="field"><label htmlFor="r-court">Court</label><select id="r-court" value={courtId} onChange={(e) => setCourtId(e.target.value)}><option value="">Any free court</option>{courtsHere.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>}
       </div>}
       <div className="row2">
-        <div className="field"><label htmlFor="r-time">Start time <span className="help">{courtId ? 'only times when that court is free' : 'only times with a free court'}</span></label><select id="r-time" value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((t) => { const ok = free(t); return <option key={t} disabled={!ok}>{t}{ok ? '' : courtId ? ' · court taken' : ' · courts taken'}</option>; })}</select></div>
+        <div className="field"><label htmlFor="r-time">Start time <span className="help">{courtId ? 'only times when that court is free' : 'only times with a free court'}</span></label><select id="r-time" value={time} onChange={(e) => setTime(e.target.value)}>{times.map((t) => { const ok = free(t); return <option key={t} disabled={!ok}>{t}{ok ? '' : courtId ? ' · court taken' : ' · courts taken'}</option>; })}</select></div>
         <div className="field"><span className="lbl">Type</span><Pick options={[['private', 'Private'], ['group', 'Group']]} value={kind} onChange={(v) => { setKind(v); if (v === 'private') setParty({ party: [], guests: [] }); }} /></div>
       </div>
       {kind === 'group' && <><PartyPicker value={party} onChange={setParty} /><OpenPick value={openTo} onChange={setOpenTo} n={n} /></>}

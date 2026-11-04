@@ -69,7 +69,7 @@ function TournamentPanel({ td, t, reload, onEdit }: { td: TData; t: Tournament; 
           <button className="btn sm" disabled={busy} onClick={() => call('delete_tournament', { p_id: t.id }, 'Draft deleted')}>Delete</button>
           <button className="btn sm primary" disabled={busy} onClick={() => call('publish_tournament', { p_id: t.id }, 'Published. Players in your country can register.')}>Publish</button></>}
         {t.status === 'open' && <button className="btn sm" disabled={busy} onClick={() => call('close_registration', { p_id: t.id }, 'Registration closed')}>Close registration now</button>}
-        {t.status === 'closed' && <button className="btn sm primary" disabled={busy} onClick={() => call('generate_matches', { p_tournament: t.id }, '{n} matches scheduled. Courts are blocked, players were told.')}>Generate matches</button>}
+        {t.status === 'closed' && <button className="btn sm primary" disabled={busy} onClick={() => call('generate_matches', { p_tournament: t.id }, '{n} match(es) scheduled. Courts are blocked, players were told.')}>Generate matches</button>}
         {t.status === 'generated' && (open > 0 ? <span className="muted" style={{ fontSize: 13 }}>{open} match{open === 1 ? '' : 'es'} still need{open === 1 ? 's' : ''} a score before you can close.</span>
           : <button className="btn sm primary" disabled={busy} onClick={() => call('close_tournament', { p_tournament: t.id }, 'Closed. Points updated for {n} players.')}>Close tournament</button>)}
       </div>

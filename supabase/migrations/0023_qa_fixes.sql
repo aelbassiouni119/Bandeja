@@ -204,17 +204,33 @@ begin
   return n;
 end $$;
 
--- ---------------------------------------------------------------- D. one email, one role: a desk email cannot become a player
-create or replace function public.guard_player_email() returns trigger
+-- ---------------------------------------------------------------- D. a walkover notice names the winners
+create or replace function public.set_score(p_match uuid, p_status text, p_score jsonb default null, p_winner uuid default null) returns void
 language plpgsql security definer set search_path = public as $$
+declare m matches; t tournaments; side text; w uuid; x record; what text;
 begin
-  new.email := lower(trim(new.email));
-  if exists (select 1 from coaches where email = new.email) then raise exception 'That email belongs to a coach.'; end if;
-  if exists (select 1 from venue_admins where email = new.email) then raise exception 'That email belongs to the desk.'; end if;
-  if exists (select 1 from players where email = new.email and coach_id <> new.coach_id and id <> new.id) then
-    raise exception 'That player already has a coach.';
+  select m0.* into m from matches m0 join tournaments t0 on t0.id = m0.tournament_id where m0.id = p_match and t0.place_id in (select public.my_place_ids()) for update of m0;
+  if m.id is null then raise exception 'Not your tournament.'; end if;
+  select * into t from tournaments where id = m.tournament_id;
+  if t.status <> 'generated' then raise exception 'That tournament is closed.'; end if;
+  if p_status = 'confirmed' then
+    side := public.check_score(t.sets_best_of, t.games_per_set, t.tiebreak, p_score);
+    w := case when side = 'a' then m.entry_a else m.entry_b end;
+    what := public.score_text(p_score);
+  elsif p_status = 'walkover' then
+    if p_winner is null or p_winner not in (m.entry_a, m.entry_b) then raise exception 'A walkover needs the pair that gets the win.'; end if;
+    w := p_winner; p_score := null;
+    select 'walkover, win for ' || split_part(c1.name, ' ', 1) || ' & ' || split_part(c2.name, ' ', 1) into what
+      from entries e join competitors c1 on c1.id = e.p1 join competitors c2 on c2.id = e.p2 where e.id = w;
+  elsif p_status = 'void' then
+    w := null; p_score := null; what := 'void, it does not count';
+  else
+    raise exception 'Status must be confirmed, walkover or void.';
   end if;
-  return new;
+  update matches set status = p_status, score = p_score, winner = w, reported_by = null, confirmed_by = null, note = null where id = m.id;
+  for x in select unnest(array[e.p1, e.p2]) as cid from entries e where e.id in (m.entry_a, m.entry_b) loop
+    perform public.notify_competitor(x.cid, 'tourney_score', 'The desk set your match at ' || t.name || ': ' || what || '.', 'match', m.id);
+  end loop;
 end $$;
 
 -- ---------------------------------------------------------------- E. level test: skill rename follows drafts; balls per test
@@ -244,3 +260,24 @@ begin
     pressure_quality = case when pressure_quality ? p_old then (pressure_quality - p_old) || jsonb_build_object(p_new, pressure_quality -> p_old) else pressure_quality end
     where coach_id = p_coach;
 end $$;
+
+-- ---------------------------------------------------------------- F. player cards: only players of my own provider
+create or replace function public.can_see_player(pid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select pid in (select public.my_player_ids())
+      or exists (select 1 from players p where p.id = pid and public.is_coach(p.coach_id))
+      -- players of my coach who allow invites, at my own provider (or while either of us has none)
+      or exists (select 1 from players p join players me on me.coach_id = p.coach_id and me.user_id = auth.uid()
+                 where p.id = pid and p.allow_invites and (p.provider_id is null or me.provider_id is null or p.provider_id = me.provider_id))
+      or pid in (select gm.player_id from group_members gm where gm.group_id in (select public.my_group_ids()))
+      or exists (select 1 from booking_requests r where r.id in (select public.open_group_request_ids())
+                 and (r.player_id = pid or exists (select 1 from request_party rp where rp.request_id = r.id and rp.player_id = pid)))
+      or exists (select 1 from slots s left join slot_party sp on sp.slot_id = s.id
+                 where (s.booked_by = pid or sp.player_id = pid)
+                   and (s.booked_by in (select public.my_player_ids())
+                        or exists (select 1 from slot_party x where x.slot_id = s.id and x.player_id in (select public.my_player_ids()))))
+      or exists (select 1 from booking_requests r left join request_party rp on rp.request_id = r.id
+                 where (r.player_id = pid or rp.player_id = pid)
+                   and (r.player_id in (select public.my_player_ids())
+                        or exists (select 1 from request_party x where x.request_id = r.id and x.player_id in (select public.my_player_ids()))))
+$$;

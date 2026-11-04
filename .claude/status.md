@@ -1,8 +1,6 @@
-**Standing:** main has tournaments (0017–0018), player places (0019), club self-registration (0020), level-test quality + balls setting (0021–0022), tab bar fix (PR #13 merged, confirmed on the phone). Welcome slides PR #1 awaiting review.
+**Standing:** QA fix pass on branch `qa-fixes` (PR to review): 23 findings from the Playwright review fixed, migration 0023. Production: 0001–0017 applied; 0018–0023 to push after merging. Welcome slides PR #1 awaiting review.
 **Done recently:**
-- Tab bar: fixed again with every page taller than the screen (iOS lays non-scrolling pages out short).
-- Level test: one quality tap per block (weak/ok/good), suggested score, balls per block in Settings.
-- Clubs register themselves; main admin invites a desk per place; place switcher.
-**Next:**
-- User feedback from real use; deferred minors from the tournament reviews; welcome slides PR #1.
-**Blocked / needs the user:** `supabase db push --linked --yes -p …` for 0018–0022 if not done yet; set the provider's country/city on the desk Places page.
+- QA fixes: desk scoping by provider, request place + hours, confirm at the player's provider, settled requests, skill rename on drafts, balls per test, score sheet taps, draft flush, tournament blocks on the desk timetable, invite banner app-wide, entries outcomes, UX items.
+- Earlier: tournaments, player places, club registration, level-test quality, tab bar.
+**Next:** second reviewer pass on `qa-fixes`; merge; `supabase db push` for 0018–0023.
+**Blocked / needs the user:** merge the qa-fixes PR, then `supabase db push --linked --yes -p …`.

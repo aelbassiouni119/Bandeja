@@ -6,7 +6,7 @@ export const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const WDL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export const TIMES: string[] = (() => {
   const t: string[] = [];
-  for (let h = 6; h <= 22; h++) { const hh = String(h).padStart(2, '0'); t.push(hh + ':00'); if (h < 22) t.push(hh + ':30'); }
+  for (let h = 6; h <= 22; h++) { const hh = String(h).padStart(2, '0'); t.push(hh + ':00', hh + ':30'); }
   return t;
 })();
 

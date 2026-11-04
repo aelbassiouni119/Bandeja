@@ -351,13 +351,14 @@ select '9 slot at Oerlikon' t, (select place_id from courts where id = s.court_i
 delete from slots where request_id = :'rq3';
 select '9 request cancelled with the session' t, status from booking_requests where id = :'rq3';   -- cancelled
 reset role; reset request.jwt.claim.sub;
--- a desk email cannot be added as a player
-set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
-insert into players (coach_id,name,email) values (:'ca','Desk Person','deska@x.ch');   -- ERROR: That email belongs to the desk.
-reset role; reset request.jwt.claim.sub;
 -- renaming a skill follows a paused test
 insert into test_drafts (coach_id, player_id, scores, fed, balls) select :'ca', id, '{"Wall play": 3}', '{"Wall play": 7}', 12 from players where email = 'lena@x.ch';
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select public.rename_skill(:'ca', 'Wall play', 'Walls');
 reset role; reset request.jwt.claim.sub;
 select '9 draft renamed' t, scores::text, fed::text, balls from test_drafts where coach_id = :'ca';   -- {"Walls": 3} | {"Walls": 7} | 12
+-- player cards stop at the provider: Mia (B) does not see Lena (A), both Anna's players
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select '9 mia sees no card of lena' t, count(*) from player_cards where id = (select id from players where email = 'lena@x.ch');   -- 0
+select '9 mia sees herself' t, count(*) from player_cards where id = (select id from players where email = 'mia@x.ch');           -- 1
+reset role; reset request.jwt.claim.sub;

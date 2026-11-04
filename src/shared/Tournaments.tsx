@@ -88,7 +88,8 @@ export function RegionSheet({ country: c0, city: ci0, onClose, onSaved, provider
 
 function TournamentCard({ td, t, reload }: { td: TData; t: Tournament; reload: () => Promise<void> }) {
   const [reg, setReg] = useState<Division | null>(null);
-  const mine = myEntryIn(td, t);
+  const mine0 = myEntryIn(td, t);
+  const mine = mine0 && mine0.status === 'pending' && mine0.p2 === td.me?.id ? undefined : mine0;   // an invitation to me binds nothing
   const open = regOpen(t);
   return (
     <div className="uprow">
@@ -152,7 +153,9 @@ function RegisterSheet({ td, t, d, onClose, onDone }: { td: TData; t: Tournament
 function MyEntries({ td, reload }: { td: TData; reload: () => Promise<void> }) {
   const { toast } = useApp();
   const me = td.me?.id; if (!me) return null;
-  const mine = td.entries.filter((e) => (e.p1 === me || e.p2 === me) && (e.status === 'pending' || e.status === 'accepted'));
+  const recent = (e: Entry) => !!e.answered_at && Date.now() - new Date(e.answered_at).getTime() < 3 * 864e5;
+  const mine = td.entries.filter((e) => (e.p1 === me || e.p2 === me) && (e.status === 'pending' || e.status === 'accepted' || (e.p1 === me && recent(e)))
+    && td.tournaments.find((x) => x.id === td.divisions.find((dv) => dv.id === e.division_id)?.tournament_id)?.status !== 'finished');
   if (!mine.length) return null;
   const call = async (fn: string, args: Record<string, unknown>, ok: string) => { const r = await supabase.rpc(fn, args); if (r.error) toast(errMsg(r.error)); else { await reload(); toast(r.data === 'expired' ? 'That invitation had already expired.' : r.data === 'full' ? 'Too late, that division filled up first.' : ok); } };
   const tOf = (e: Entry) => { const d = td.divisions.find((x) => x.id === e.division_id); return { d, t: td.tournaments.find((x) => x.id === d?.tournament_id) }; };
@@ -164,13 +167,15 @@ function MyEntries({ td, reload }: { td: TData; reload: () => Promise<void> }) {
           <b>{t.name}</b> <span className="muted">· {d.name} · {fmtDays(t.days, fmt)}</span>
           <div className="muted" style={{ fontSize: 13 }}>
             {invitedMe ? `${nameOf(td, e.p1)} wants to play with you. ${hoursLeft(e)} h left to answer.`
+              : e.status === 'declined' ? `${nameOf(td, other)} said no, or the division filled up first. Register again with someone else.`
+              : e.status === 'expired' || e.status === 'dropped' ? `${nameOf(td, other)} did not answer in time. Register again with someone else.`
               : e.status === 'pending' ? `Waiting for ${nameOf(td, other)} · ${hoursLeft(e)} h left`
               : `With ${nameOf(td, other)} · ${t.status === 'generated' ? 'matches are set' : 'in'}`}
           </div>
           <div className="acts" style={{ display: 'flex', gap: 6, marginTop: 6 }}>
             {invitedMe && <><button className="btn sm primary" onClick={() => call('answer_entry', { p_entry: e.id, p_accept: true }, "You're in.")}>Accept</button>
               <button className="btn sm" onClick={() => call('answer_entry', { p_entry: e.id, p_accept: false }, 'Declined')}>Decline</button></>}
-            {!invitedMe && (t.status === 'open' || t.status === 'closed') && <button className="btn sm" onClick={() => call('withdraw_entry', { p_entry: e.id }, 'Withdrawn')}>Withdraw</button>}
+            {!invitedMe && (e.status === 'pending' || e.status === 'accepted') && (t.status === 'open' || t.status === 'closed') && <button className="btn sm" onClick={() => call('withdraw_entry', { p_entry: e.id }, 'Withdrawn')}>Withdraw</button>}
           </div>
         </div>
       ); })}
@@ -221,7 +226,7 @@ export function ScoreSheet({ td, m, onClose, onDone, desk }: { td: TData; m: Mat
   const won = (i: number) => (sets[i][0] > sets[i][1] ? 0 : sets[i][1] > sets[i][0] ? 1 : -1);
   const split = won(0) >= 0 && won(1) >= 0 && won(0) !== won(1);   // one set each: a deciding set is needed
   const shown = t.sets_best_of === 1 ? 1 : split || third ? 3 : 2;
-  const set = (i: number, k: 0 | 1, v: number) => setSets(sets.map((s, j) => (j === i ? (k === 0 ? [v, s[1]] : [s[0], v]) : s)) as [number, number][]);
+  const set = (i: number, k: 0 | 1, v: number) => setSets((prev) => prev.map((s, j) => (j === i ? (k === 0 ? [v, s[1]] : [s[0], v]) : s)) as [number, number][]);
   const save = async () => {
     if (busy) return; setBusy(true);
     const score = sets.slice(0, shown).map((s) => (mine === m.entry_a ? [s[0], s[1]] : [s[1], s[0]]));

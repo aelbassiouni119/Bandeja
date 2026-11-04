@@ -10,6 +10,7 @@ import { ReviewFlow, type ReviewQueue } from './ReviewFlow';
 import { LevelTest } from './LevelTest';
 import { PlayerList, PlayerPage } from './Players';
 import { GroupList, GroupPage } from './Groups';
+import { ProviderInviteBanner } from './Calendar';
 import { CoachCalendar } from './Calendar';
 import { AsksPage } from './Asks';
 import { CoachSettings } from './Settings';
@@ -26,7 +27,7 @@ const readDismissed = (): string[] => { try { return JSON.parse(localStorage.get
 export function PendingBanner() {
   const { d, nowKey, today } = useApp();
   const ui = useCoachUI();
-  return <><DraftBanners /><ReviewBanners d={d} nowKey={nowKey} today={today} ui={ui} /></>;
+  return <>{d.links.filter((l) => l.status === 'invited').map((l) => <ProviderInviteBanner key={l.provider_id} providerId={l.provider_id} />)}<DraftBanners /><ReviewBanners d={d} nowKey={nowKey} today={today} ui={ui} /></>;
 }
 
 // "Level test for Lena not finished" — continue where you left off, or drop it.

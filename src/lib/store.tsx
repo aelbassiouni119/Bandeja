@@ -115,8 +115,9 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
 
 async function loadDesk(uid: string, views: View[]): Promise<DeskData> {
   // one week back, nine weeks ahead; the desk looks at days, not history
-  const today = todayIn('Europe/Zurich'), from = addDays(today, -7), to = addDays(today, 63);
-  const [user, admins, providers, places, coaches, players, courts, pending, slots, rentals, moves] = await Promise.all([
+  const firstPlace = await maybe<{ timezone: string }[]>(supabase.from('places').select('timezone').order('position').limit(1), []);
+  const today = todayIn(firstPlace[0]?.timezone || 'Europe/Zurich'), from = addDays(today, -7), to = addDays(today, 63);
+  const [user, admins, providers, places, coaches, players, courts, pending, slots, rentals, moves, blocks] = await Promise.all([
     supabase.auth.getUser().then((r) => r.data.user),
     maybe<VenueAdmin[]>(supabase.from('venue_admins').select('*').order('email'), []),
     maybe<Provider[]>(supabase.from('providers').select('*').order('name'), []),
@@ -128,18 +129,19 @@ async function loadDesk(uid: string, views: View[]): Promise<DeskData> {
     must<Slot[]>(supabase.from('slots').select('*').gte('day', from).lte('day', to)),
     must<DeskData['rentals']>(supabase.from('rentals').select('*').gte('day', from).lte('day', to)),
     must<DeskData['moves']>(supabase.from('moves').select('*').order('created_at', { ascending: false }).limit(100)),
+    maybe<DeskData['blocks']>(supabase.from('court_busy_times').select('court_id,day,start_time,duration').eq('kind', 'tournament').gte('day', from).lte('day', to), []),
   ]);
   const ids = slots.map((s) => s.id);
   const slotParty = ids.length ? must<DeskData['slotParty']>(supabase.from('slot_party').select('*').in('slot_id', ids)) : Promise.resolve([] as DeskData['slotParty']);
   return { role: 'desk', views, me: { name: 'Desk', email: user?.email || '' }, admin: admins.find((a) => a.user_id === uid) || { provider_id: '', place_id: null }, admins, providers, places, pending, coaches: coaches.map((c) => ({ ...c, band_step: Number(c.band_step) })),
-    players: players.map((p) => ({ ...p, level: Number(p.level) })), courts, slots, slotParty: await slotParty, rentals, moves };
+    players: players.map((p) => ({ ...p, level: Number(p.level) })), courts, slots, slotParty: await slotParty, rentals, moves, blocks };
 }
 
 export function DataProvider({ initial, uid, view, setView, children }: { initial: AnyData; uid: string; view: View; setView: (v: View) => void; children: ReactNode }) {
   const [d, setD] = useState(initial);
   const [msg, setMsg] = useState<string | null>(null);
   const timer = useRef<number>();
-  const tz = (d.role === 'desk' ? 'Europe/Zurich' : d.coach.timezone) || 'Europe/Zurich';
+  const tz = (d.role === 'desk' ? d.places[0]?.timezone : d.coach.timezone) || 'Europe/Zurich';
   const [clock, setClock] = useState(0);
   useEffect(() => { const t = window.setInterval(() => setClock((c) => c + 1), 60_000); return () => clearInterval(t); }, []);
   const today = useMemo(() => todayIn(tz), [tz, clock]);
