@@ -9,6 +9,7 @@ export type Notif = { slots: boolean; reminders: boolean; reviews: boolean; invi
 export type Player = {
   id: string; coach_id: string; user_id: string | null; name: string; own_name: string | null; email: string; phone: string | null;
   photo_path: string | null; level: number; since: string; allow_invites: boolean; notif: Notif;
+  provider_id?: string | null;                  // the provider the player trains at (0019); null = any of the coach's
 };
 export type Card = { id: string; coach_id: string; name: string; photo_path: string | null; allow_invites: boolean };
 export type LevelPoint = { id: string; player_id: string; day: string; level: number };
@@ -30,6 +31,7 @@ export type Request = {
   guests: string[]; status: 'open' | 'accepted' | 'declined' | 'cancelled'; created_at: string;
   slot_id: string | null;                       // the offered slot this request is for; null for an off-day request
   seats: number;                                // group: how many players in total (2 or 3)
+  court_id?: string | null;                     // the court the player asked for (0019)
   decline_reason: 'filled' | 'coach' | null;
 };
 export type NotifKind = 'confirmed' | 'filled' | 'invite' | 'invite_answer' | 'cancelled' | 'group_joined' | 'group_confirmed' | 'declined' | 'moved'
