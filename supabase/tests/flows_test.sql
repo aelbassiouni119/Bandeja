@@ -356,8 +356,8 @@ set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-000
 insert into players (coach_id,name,email) values (:'ch','Bea again','bea@x.ch');     -- ERROR: That email belongs to a coach.
 insert into players (coach_id,name,email) values (:'ch','Carla P','carla@x.ch');     -- ERROR: That email belongs to a coach.
 update players set email = 'dani@x.ch' where id = :'marco';                          -- ERROR: That email belongs to a coach.
-insert into players (coach_id,name,email) values (:'ch','Desk P','desk@x.ch');       -- ok: a desk login may also be a player (Player / Desk switch)
-select '3c desk as player' t, count(*) from players where email = 'desk@x.ch';       -- 1
+insert into players (coach_id,name,email) values (:'ch','Desk P','desk@x.ch');       -- ERROR: That email belongs to the desk. Use a personal email for a player account.
+select '3c desk is not a player' t, count(*) from players where email = 'desk@x.ch';  -- 0
 delete from players where email = 'desk@x.ch';
 reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';

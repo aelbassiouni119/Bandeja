@@ -281,3 +281,40 @@ language sql stable security definer set search_path = public as $$
                    and (r.player_id in (select public.my_player_ids())
                         or exists (select 1 from request_party x where x.request_id = r.id and x.player_id in (select public.my_player_ids()))))
 $$;
+
+-- ---------------------------------------------------------------- G. a desk email is desk only
+-- The desk signs in with the provider's address and runs the place; a desk person who wants to play makes a player
+-- account with their personal email. Existing rows are left alone; new ones are refused both ways.
+create or replace function public.guard_player_email() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.email := lower(trim(new.email));
+  if exists (select 1 from coaches where email = new.email) then raise exception 'That email belongs to a coach.'; end if;
+  if exists (select 1 from venue_admins where email = new.email) then raise exception 'That email belongs to the desk. Use a personal email for a player account.'; end if;
+  if exists (select 1 from players where email = new.email and coach_id <> new.coach_id and id <> new.id) then
+    raise exception 'That player already has a coach.';
+  end if;
+  return new;
+end $$;
+create or replace function public.add_venue_admin(p_email text, p_provider text default null, p_place text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare pid uuid; plid uuid; em text;
+begin
+  em := lower(trim(p_email));
+  if exists (select 1 from coaches where email = em) then raise exception 'That email belongs to a coach. One email is one role.'; end if;
+  if exists (select 1 from players where email = em) then raise exception 'That email belongs to a player. One email is one role.'; end if;
+  if p_provider is null then select id into pid from providers order by created_at limit 1;
+  else
+    select id into pid from providers where lower(name) = lower(trim(p_provider));
+    if pid is null then
+      insert into providers (name) values (trim(p_provider)) returning id into pid;
+      insert into places (provider_id, name) values (pid, trim(p_provider));
+    end if;
+  end if;
+  if p_place is not null then
+    select id into plid from places where provider_id = pid and lower(name) = lower(trim(p_place));
+    if plid is null then raise exception 'No place called % at that provider.', p_place; end if;
+  end if;
+  insert into venue_admins (email, provider_id, place_id) values (em, pid, plid)
+    on conflict (email) do update set provider_id = excluded.provider_id, place_id = excluded.place_id;
+end $$;
