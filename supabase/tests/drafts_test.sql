@@ -21,3 +21,5 @@ set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-000
 delete from test_drafts where player_id = :'lena';
 select 'draft gone after save' t, count(*) from test_drafts;                 -- 0
 reset role;
+-- ---------------------------------------------------------------- quality counts (0021)
+select 'q columns exist' t, count(*) from information_schema.columns where table_name in ('assessments','test_drafts') and column_name in ('fed_good','pressure_good');   -- 4

@@ -74,6 +74,15 @@ export function levelFrom(scores: Record<string, number>, skills: Skill[], coach
   return { total, max, base: b + 1, level: Math.round(level * 100) / 100, weak };
 }
 
+// Suggested 1–5 score from the ball counts: how many came back, and how many came back well. Pressure counts more
+// than fed balls. Null until something was counted.
+export function suggestScore(fed: number | undefined, fedGood: number | undefined, press: number | undefined, pressGood: number | undefined): number | null {
+  const block = (n: number | undefined, g: number | undefined) => (n == null ? null : 0.35 * (n / 10) + 0.65 * (Math.min(g || 0, n) / 10));
+  const f = block(fed, fedGood), p = block(press, pressGood);
+  const q = f != null && p != null ? 0.35 * f + 0.65 * p : p ?? f;
+  return q == null ? null : Math.max(1, Math.min(5, 1 + Math.round(q * 4)));
+}
+
 export const errMsg = (e: unknown) => {
   const m = (e as { message?: string })?.message || String(e);
   return m.replace(/^.*?ERROR:\s*/, '');

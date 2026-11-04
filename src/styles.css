@@ -609,3 +609,8 @@ a.back:hover{color:var(--fg)}
 .plist button[aria-pressed="true"]{border-color:var(--fg)}
 .plist button .muted{font-size:13px}
 .slot .pl{margin-left:5px;font-size:10.5px;color:var(--muted)}
+
+/* level test: good-return counter */
+.cnt .icon-btn.star{color:var(--muted)}
+.cnt .icon-btn.star.on{color:var(--accent)}
+.cnt .num.good{min-width:22px;color:var(--accent-text,var(--accent))}
