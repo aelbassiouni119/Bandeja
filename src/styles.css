@@ -520,7 +520,7 @@ details.guide{border-radius:var(--r)}
      not a fixed element, so iOS cannot misplace it on short pages. */
   :root{padding:0}
   html,body{height:100%;overflow:hidden}
-  #root{display:flex;flex-direction:column;height:100%}
+  #root{display:flex;flex-direction:column;height:100%;height:var(--app-h,100%)}
   .topbar{position:static;flex:none;padding-top:env(safe-area-inset-top,0px)}
   main{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;width:100%;padding-bottom:28px;overscroll-behavior:contain}
   .tabs{position:static;order:1;flex:none}
