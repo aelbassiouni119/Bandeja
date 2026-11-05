@@ -108,7 +108,7 @@ function RemoveCoachSheet({ c, onClose }: { c: Coach; onClose: () => void }) {
 
 // What a coach has planned over the next week: booked sessions, offered slots and drafts, with their courts.
 function CoachPlan({ coachId }: { coachId: string }) {
-  const { d } = useDesk();
+  const { d, place } = useDesk();
   const [open, setOpen] = useState(false);
   const today = todayIn((place || d.places[0])?.timezone || 'Europe/Zurich'), until = addDays(today, 7);
   const ss = d.slots.filter((s) => s.coach_id === coachId && s.day >= today && s.day <= until).sort((a, b) => (a.day + a.start_time).localeCompare(b.day + b.start_time));
