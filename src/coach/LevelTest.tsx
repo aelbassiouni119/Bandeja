@@ -9,11 +9,12 @@ export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: bo
   const { d, today, run, toast } = useApp();
   const p = d.players.find((x) => x.id === pid)!;
   const draft = d.drafts.find((x) => x.player_id === pid);
-  const [scores, setScores] = useState<Record<string, number>>(draft?.scores || {});
-  const [fed, setFed] = useState<Record<string, number>>(draft?.fed || {});
-  const [press, setPress] = useState<Record<string, number>>(draft?.pressure || {});
-  const [fedQ, setFedQ] = useState<Record<string, number>>(draft?.fed_quality || {});
-  const [pressQ, setPressQ] = useState<Record<string, number>>(draft?.pressure_quality || {});
+  const only = (o: Record<string, number> | undefined) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => d.skills.some((s) => s.name === k)));   // skills removed since are dropped
+  const [scores, setScores] = useState<Record<string, number>>(only(draft?.scores));
+  const [fed, setFed] = useState<Record<string, number>>(only(draft?.fed));
+  const [press, setPress] = useState<Record<string, number>>(only(draft?.pressure));
+  const [fedQ, setFedQ] = useState<Record<string, number>>(only(draft?.fed_quality));
+  const [pressQ, setPressQ] = useState<Record<string, number>>(only(draft?.pressure_quality));
   // Every tap is kept: the draft row is written 600 ms after the last change, so closing the sheet loses nothing.
   const dirty = useRef(false), saved = useRef(false);
   // the balls per block are fixed when the test starts, so an old test never reads "10/20" after the setting changes

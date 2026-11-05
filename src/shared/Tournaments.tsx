@@ -168,7 +168,8 @@ function MyEntries({ td, reload }: { td: TData; reload: () => Promise<void> }) {
           <div className="muted" style={{ fontSize: 13 }}>
             {invitedMe ? `${nameOf(td, e.p1)} wants to play with you. ${hoursLeft(e)} h left to answer.`
               : e.status === 'declined' ? `${nameOf(td, other)} said no, or the division filled up first. Register again with someone else.`
-              : e.status === 'expired' || e.status === 'dropped' ? `${nameOf(td, other)} did not answer in time. Register again with someone else.`
+              : e.status === 'expired' ? `${nameOf(td, other)} did not answer in time. Register again with someone else.`
+              : e.status === 'dropped' ? 'Dropped when the matches were set: the division had too few pairs, or the answer came too late.'
               : e.status === 'pending' ? `Waiting for ${nameOf(td, other)} · ${hoursLeft(e)} h left`
               : `With ${nameOf(td, other)} · ${t.status === 'generated' ? 'matches are set' : 'in'}`}
           </div>

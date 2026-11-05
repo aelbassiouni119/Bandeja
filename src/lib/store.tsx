@@ -149,7 +149,7 @@ export function DataProvider({ initial, uid, view, setView, children }: { initia
   // the selected place: remembered per device; falls back to the first place I may see
   const [placeId, setPlaceId] = useState<string | null>(() => { try { return localStorage.getItem(PLACE_KEY); } catch { return null; } });
   // 'all' (desk main admin) means no single place
-  const place = useMemo(() => (placeId === 'all' ? null : d.places.find((p) => p.id === placeId) || d.places[0] || null), [d.places, placeId]);
+  const place = useMemo(() => (placeId === 'all' || (placeId === null && d.role === 'desk' && d.admin.place_id === null) ? null : d.places.find((p) => p.id === placeId) || d.places[0] || null), [d, placeId]);
   const setPlace = useCallback((id: string) => { setPlaceId(id); try { localStorage.setItem(PLACE_KEY, id); } catch { /* ignore */ } }, []);
 
   const toast = useCallback((m: string) => {

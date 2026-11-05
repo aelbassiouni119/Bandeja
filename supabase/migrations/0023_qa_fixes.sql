@@ -125,6 +125,14 @@ begin
       end if;
       sid := null;
       court := coalesce(p_court, case when p_place is null then r.court_id end);
+      -- nothing named: a place of the player's provider, the coach's usual one first
+      if court is null and coalesce(p_place, r.place_id) is null and (select provider_id from players where id = r.player_id) is not null then
+        select pl.id into p_place from places pl
+          where pl.provider_id = (select provider_id from players where id = r.player_id)
+            and exists (select 1 from courts ct where ct.place_id = pl.id and public.coach_court_ok(r.coach_id, ct.id))
+          order by (pl.id = (select place_id from courts where id = c.last_court_id)) desc, pl.position, pl.name limit 1;
+        if p_place is null then raise exception '% trains at a provider you no longer work for.', public.first_name(r.player_id); end if;
+      end if;
       if court is null and coalesce(p_place, r.place_id) is not null then
         p_place := coalesce(p_place, r.place_id);
         select ct.id into court from courts ct where ct.place_id = p_place
@@ -331,4 +339,81 @@ begin
     raise exception 'That player already has a coach.';
   end if;
   return new;
+end $$;
+
+-- ---------------------------------------------------------------- I. second review round
+-- group partners: only players of my own provider
+create or replace function public.my_mates() returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select p.id from players p join players me on me.coach_id = p.coach_id and me.user_id = auth.uid()
+  where p.allow_invites and p.user_id is distinct from auth.uid()
+    and (p.provider_id is null or me.provider_id is null or p.provider_id = me.provider_id)
+$$;
+
+-- a court in a running tournament stays
+create or replace function public.remove_court(p_court uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare n int; tz text; tn text;
+begin
+  if p_court not in (select public.desk_court_ids()) then raise exception 'Not your place.'; end if;
+  select name into tn from tournaments where p_court = any(court_ids) and status <> 'finished' limit 1;
+  if tn is not null then raise exception 'That court is part of the tournament "%". Edit the tournament first.', tn; end if;
+  select pl.timezone into tz from courts c join places pl on pl.id = c.place_id where c.id = p_court;
+  select (select count(*) from slots s where s.court_id = p_court and (s.day + s.start_time) >= (now() at time zone tz))
+       + (select count(*) from rentals r where r.court_id = p_court and (r.day + r.start_time) >= (now() at time zone tz)) into n;
+  if n > 0 then raise exception 'That court has % upcoming sessions or rentals. Move them first.', n; end if;
+  if exists (select 1 from slots where court_id = p_court) then raise exception 'That court has past sessions on it and cannot be removed. Rename it instead.'; end if;
+  delete from rentals where court_id = p_court;
+  delete from courts where id = p_court;
+end $$;
+
+-- new hours must still hold every upcoming session and rental
+create or replace function public.set_place_hours(p_place uuid, p_open time, p_close time) returns void
+language plpgsql security definer set search_path = public as $$
+declare n int; tz text;
+begin
+  if p_place not in (select public.my_place_ids()) then raise exception 'Not your place.'; end if;
+  if p_open is null or p_close is null or p_open >= p_close then raise exception 'Opening time must be before closing time.'; end if;
+  select timezone into tz from places where id = p_place;
+  select (select count(*) from slots s join courts c on c.id = s.court_id where c.place_id = p_place and (s.day + s.start_time) >= (now() at time zone tz)
+            and (s.start_time < p_open or s.start_time::interval + make_interval(mins => s.duration) > p_close::interval))
+       + (select count(*) from rentals r join courts c on c.id = r.court_id where c.place_id = p_place and (r.day + r.start_time) >= (now() at time zone tz)
+            and (r.start_time < p_open or r.start_time::interval + make_interval(mins => r.duration) > p_close::interval)) into n;
+  if n > 0 then raise exception '% upcoming session(s) or rental(s) would fall outside those hours. Move them first.', n; end if;
+  update places set open_time = p_open, close_time = p_close where id = p_place;
+end $$;
+
+-- level bands must rise
+create or replace function public.guard_coach_bands() returns trigger
+language plpgsql as $$
+declare i int;
+begin
+  if cardinality(new.bands) <> 7 then raise exception 'Seven level bands are needed.'; end if;
+  for i in 2..7 loop
+    if new.bands[i] <= new.bands[i-1] then raise exception 'Level % must start above level %.', i, i - 1; end if;
+  end loop;
+  if new.wa_template is not null and position('{slots}' in new.wa_template) = 0 then raise exception 'The WhatsApp message needs {slots} where the times go.'; end if;
+  return new;
+end $$;
+drop trigger if exists guard_coach_bands on public.coaches;
+create trigger guard_coach_bands before insert or update of bands, wa_template on public.coaches for each row execute function public.guard_coach_bands();
+
+-- removing a coach keeps the players' provider (they see nothing there until the coach picks a new one, never another provider's data)
+create or replace function public.remove_coach_from_provider(p_provider uuid, p_coach uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare n int; rid uuid;
+begin
+  if not public.is_provider_admin(p_provider) then raise exception 'Only the desk can remove coaches.'; end if;
+  delete from slots s where s.coach_id = p_coach and (s.day + s.start_time) >= public.coach_now(p_coach)
+    and s.court_id in (select c.id from courts c join places p on p.id = c.place_id where p.provider_id = p_provider);
+  get diagnostics n = row_count;
+  for rid in select r.id from booking_requests r join players pl on pl.id = r.player_id
+             where r.coach_id = p_coach and r.status = 'open' and r.slot_id is null and pl.provider_id = p_provider loop
+    update booking_requests set status = 'declined', decline_reason = 'coach' where id = rid;
+    perform public.notify(p_coach, public.request_everyone(rid), 'cancelled', 'Your coach no longer works at ' || (select name from providers where id = p_provider) || '. Pick another time once they have a new place.', 'request', rid);
+  end loop;
+  update coaches set last_court_id = null where id = p_coach
+    and last_court_id in (select c.id from courts c join places p on p.id = c.place_id where p.provider_id = p_provider);
+  delete from provider_coaches where provider_id = p_provider and coach_id = p_coach;
+  return n;
 end $$;

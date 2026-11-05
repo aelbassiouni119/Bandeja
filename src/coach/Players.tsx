@@ -100,12 +100,13 @@ function AddPlayer({ onClose }: { onClose: () => void }) {
 function ProviderLine({ p }: { p: Player }) {
   const { d, run } = useApp();
   const mine = d.providers.filter((pr) => d.links.some((l) => l.provider_id === pr.id && l.status === 'active'));
-  if (mine.length < 2 && p.provider_id) return null;
+  const gone = !!p.provider_id && !mine.some((pr) => pr.id === p.provider_id);   // the coach left that provider
+  if (mine.length < 2 && p.provider_id && !gone) return null;
   if (!mine.length) return null;
   return (
     <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>Books at{' '}
       <select aria-label="Provider" value={p.provider_id || ''} onChange={(e) => run(() => supabase.from('players').update({ provider_id: e.target.value || null }).eq('id', p.id), 'Saved')}>
-        {!p.provider_id && <option value="">pick a provider</option>}
+        {(!p.provider_id || gone) && <option value={p.provider_id || ''}>{gone ? 'a provider you left · pick a new one' : 'pick a provider'}</option>}
         {mine.map((pr) => <option key={pr.id} value={pr.id}>{pr.name}</option>)}
       </select>
     </div>

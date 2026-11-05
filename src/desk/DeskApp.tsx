@@ -58,7 +58,7 @@ function CoachesPage() {
     if (r.error) { toast(errMsg(r.error)); setBusy(false); return; }
     const inv = await supabase.from('pending_coaches').select('coach_id').eq('coach_id', r.data as string);
     const invited = !!inv.data?.length;
-    await reload(); toast(invited ? `${first(n) || 'They'} already use Bandeja and get an invitation to accept.` : `${first(n) || 'Coach'} added`);
+    await reload(); toast(invited ? `${first(n) || 'They'} already use${n ? 's' : ''} Bandeja and get${n ? 's' : ''} an invitation to accept.` : `${first(n) || 'Coach'} added`);
     if (!invited) setInvite({ name: n, email: em }); setName(''); setEmail('');
     setBusy(false);
   };
@@ -110,7 +110,7 @@ function RemoveCoachSheet({ c, onClose }: { c: Coach; onClose: () => void }) {
 function CoachPlan({ coachId }: { coachId: string }) {
   const { d } = useDesk();
   const [open, setOpen] = useState(false);
-  const today = todayIn(d.places[0]?.timezone || 'Europe/Zurich'), until = addDays(today, 7);
+  const today = todayIn((place || d.places[0])?.timezone || 'Europe/Zurich'), until = addDays(today, 7);
   const ss = d.slots.filter((s) => s.coach_id === coachId && s.day >= today && s.day <= until).sort((a, b) => (a.day + a.start_time).localeCompare(b.day + b.start_time));
   const who = (s: Slot) => {
     if (s.status === 'draft') return 'Draft, not released yet';

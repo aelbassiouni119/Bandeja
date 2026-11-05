@@ -191,11 +191,11 @@ function RequestForm() {
   const { d, today, run } = useApp();
   const me = d.me!.id, multi = d.places.length > 1;
   const [day, setDay] = useState<string | null>(null);
-  const [time, setTime] = useState('18:00');
   const [placeId, setPlaceId] = useState(d.places[0]?.id || '');
   const courtsHere = courtsAt(d, placeId || null);
   const placeHere = d.places.find((p) => p.id === placeId) || null;
   const times = timesFor(placeHere, d.coach.slot_len);   // inside the place's opening hours
+  const [time, setTime] = useState(times.includes('18:00') ? '18:00' : times[Math.max(0, times.length - 3)] || '18:00');
   const [courtId, setCourtId] = useState('');   // '' = any free court at the place, the coach picks
   const pickPlace = (id: string) => { setPlaceId(id); setCourtId(''); const tt = timesFor(d.places.find((p) => p.id === id) || null, d.coach.slot_len); if (!tt.includes(time)) setTime(tt[0] || time); };
   const free = (t: string) => !day || (courtId ? courtFree(d, courtId, day, t, d.coach.slot_len) : anyCourtFree(d, day, t, d.coach.slot_len, placeId || null));

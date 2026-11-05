@@ -27,7 +27,7 @@ const readDismissed = (): string[] => { try { return JSON.parse(localStorage.get
 export function PendingBanner() {
   const { d, nowKey, today } = useApp();
   const ui = useCoachUI();
-  return <>{d.links.filter((l) => l.status === 'invited').map((l) => <ProviderInviteBanner key={l.provider_id} providerId={l.provider_id} />)}<DraftBanners /><ReviewBanners d={d} nowKey={nowKey} today={today} ui={ui} /></>;
+  return <><DraftBanners /><ReviewBanners d={d} nowKey={nowKey} today={today} ui={ui} /></>;
 }
 
 // "Level test for Lena not finished" — continue where you left off, or drop it.
@@ -36,7 +36,7 @@ function DraftBanners() {
   const ui = useCoachUI();
   const list = d.drafts.filter((x) => d.players.some((p) => p.id === x.player_id)).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 3);
   return <>{list.map((x) => {
-    const n = Object.keys(x.scores).length, total = d.skills.length;
+    const n = d.skills.filter((s) => x.scores[s.name]).length, total = d.skills.length;   // skills removed since are not counted
     return (
       <div className="banner" key={x.player_id}>
         <span className="pulse" aria-hidden="true" />
@@ -84,6 +84,7 @@ export function CoachApp() {
         { to: '/tournaments', label: 'Tournaments', icon: 'trophy' },
         { to: '/settings', label: 'Settings', icon: 'settings' },
       ]}>
+        {d.links.filter((l) => l.status === 'invited').map((l) => <ProviderInviteBanner key={l.provider_id} providerId={l.provider_id} />)}
         <Routes>
           <Route path="/players" element={<PlayerList />} />
           <Route path="/players/:id" element={<PlayerPage />} />
