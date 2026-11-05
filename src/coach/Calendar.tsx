@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Move, Place, Request, Release, Slot } from '../lib/types';
-import { addDays, D, first, fmt, fmtDT, hm, short, timesFor, WD, WDL } from '../lib/util';
+import { addDays, D, first, fmt, fmtDT, hm, short, timesFor, toMin, WD, WDL } from '../lib/util';
 import { anyCourtFree, courtFree, courtName, courtsAt, groupName, inRequest, isWork, nameOf, offState, peopleText, photoOf, placeOfCourt, reqsOn, requestsOnSlot, seatsTaken, slotLabel, slotsOn } from '../lib/derive';
 import { CourtsSheet } from '../ui/CourtsSheet';
 import { Avatar, PickTitle, Sheet, SheetHead } from '../ui/kit';
@@ -16,7 +16,6 @@ const myPlaces = (d: { places: Place[]; links: { status: string; provider_id: st
 export function CoachCalendar() {
   const { d, today, run, place, setPlace } = useApp();
   const active = d.links.filter((l) => l.status === 'active').map((l) => l.provider_id);
-  const invites = d.links.filter((l) => l.status === 'invited');
   const providers = d.providers.filter((p) => active.includes(p.id));
   const providerId = place ? place.provider_id : providers[0]?.id || null;
   const pickProvider = (pid: string) => { const firstPlace = d.places.find((p) => p.provider_id === pid); if (firstPlace) setPlace(firstPlace.id); };
@@ -53,7 +52,6 @@ export function CoachCalendar() {
           <button className={'btn' + (drafts.length ? ' primary' : '')} disabled={!drafts.length} onClick={() => setRelOpen(true)}>Release new slots{drafts.length ? ` (${drafts.length})` : ''}</button>
         </div>
       </div>
-      {invites.map((l) => <ProviderInviteBanner key={l.provider_id} providerId={l.provider_id} />)}
       {d.moves.map((m) => <MoveBanner key={m.id} m={m} />)}
       {live.map((r) => <ReleaseBanner key={r.id} r={r} onPost={() => setWa(r)} />)}
       <div className="legend">
@@ -71,7 +69,7 @@ export function CoachCalendar() {
 }
 
 // Another provider added this coach. Nothing changes until they accept.
-function ProviderInviteBanner({ providerId }: { providerId: string }) {
+export function ProviderInviteBanner({ providerId }: { providerId: string }) {
   const { d, run } = useApp();
   const name = d.providers.find((p) => p.id === providerId)?.name || 'A padel provider';
   const [busy, setBusy] = useState(false);
@@ -121,7 +119,7 @@ function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boole
             onKeyDown={rq ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet(s); } } : undefined} aria-label={rq ? `${hm(s.start_time)}: ${rq} request${rq === 1 ? '' : 's'}. Open` : undefined}>
             <span className="t">{hm(s.start_time)}</span><span className="l" title={slotLabel(d, s) + (courtName(d, s.court_id) ? ' · ' + courtName(d, s.court_id) : '')}>{slotLabel(d, s)}{s.court_id && <span className="ct">{courtName(d, s.court_id)?.replace('Court ', 'C')}</span>}{multi && <span className="pl">{placeOfCourt(d, s.court_id)?.name}</span>}</span>
             {rq > 0 && <span className="n">{rq}</span>}
-            {!past && !rq && !(s.status === 'booked' && s.kind === 'private') && <button className="x" aria-label={`Remove ${hm(s.start_time)} slot`} onClick={() => run(() => supabase.from('slots').delete().eq('id', s.id), 'Slot removed')}>×</button>}
+            {!past && !rq && !(s.status === 'booked' && s.kind === 'private') && <button className="x" aria-label={`Remove ${hm(s.start_time)} slot`} onClick={() => { if (s.kind === 'group' && !window.confirm('Remove this group session? The players are told.')) return; run(() => supabase.from('slots').delete().eq('id', s.id), 'Slot removed'); }}>×</button>}
           </div>
         ); }) : <p className="empty" style={{ fontSize: 12.5, padding: 2 }}>{work ? 'No slots yet' : 'Not working'}</p>}
         {rs.length > 0 && !past && (work ? (
@@ -137,7 +135,7 @@ function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boole
       {!past && (adding ? <AddSlot day={day} onDone={() => setAdding(null)} /> : <div className="dadd"><button className="linkbtn" onClick={() => setAdding(day)}>+ Add slot</button></div>)}
       {sheet && <SlotRequestsSheet slot={sheet} onClose={() => setSheet(null)} />}
       {assign && <AssignSheet r={assign} onClose={() => setAssign(null)} />}
-      {court && <CourtSheet n={court.length} onPick={async (cid) => { if (await confirmOn(court, cid)) setCourt(null); }} onClose={() => setCourt(null)} />}
+      {court && <CourtSheet reqs={court.map((id) => d.requests.find((r) => r.id === id)).filter(Boolean) as Request[]} onPick={async (cid) => { if (await confirmOn(court, cid)) setCourt(null); }} onClose={() => setCourt(null)} />}
     </section>
   );
 }
@@ -167,18 +165,24 @@ function SlotRequestsSheet({ slot, onClose }: { slot: Slot; onClose: () => void 
 }
 
 // Which court a confirmed off-calendar session goes on.
-function CourtSheet({ n, onPick, onClose }: { n: number; onPick: (cid: string) => Promise<void>; onClose: () => void }) {
+function CourtSheet({ reqs, onPick, onClose }: { reqs: Request[]; onPick: (cid: string) => Promise<void>; onClose: () => void }) {
   const { d, place, setPlace } = useApp();
-  const places = myPlaces(d);
-  const [pl, setPl] = useState(place?.id || places[0]?.id || '');
+  const n = reqs.length, first0 = reqs[0];
+  // only places of the player's provider; the place and court the player asked for come first
+  const prov = first0 ? d.players.find((p) => p.id === first0.player_id)?.provider_id : null;
+  const places = myPlaces(d).filter((p) => !prov || p.provider_id === prov);
+  const asked = first0?.court_id ? d.courts.find((c) => c.id === first0.court_id) : null;
+  const askedPlace = first0?.place_id || asked?.place_id || null;
+  const [pl, setPl] = useState(askedPlace && places.some((p) => p.id === askedPlace) ? askedPlace : place && places.some((p) => p.id === place.id) ? place.id : places[0]?.id || '');
   const courts = courtsAt(d, pl || null);
   const [busy, setBusy] = useState(false);
   const pick = async (cid: string) => { if (busy) return; setBusy(true); if (pl) setPlace(pl); await onPick(cid); setBusy(false); };
   return (
     <Sheet onClose={onClose} labelledBy="ct-h">
       <SheetHead id="ct-h" eyebrow={n > 1 ? `${n} sessions` : 'Confirm'} title={places.length > 1 ? 'Where?' : 'Which court?'} onClose={onClose} />
+      {first0 && (asked || first0.place_id) && <p className="muted" style={{ margin: 0, fontSize: 13 }}>{first(nameOf(d, first0.player_id))} asked for {asked ? `${asked.name} at ${d.places.find((p) => p.id === asked.place_id)?.name || ''}` : d.places.find((p) => p.id === first0.place_id)?.name || 'a place'}.</p>}
       {places.length > 1 && <PlacePick places={places} value={pl} onChange={setPl} />}
-      <div className="pick">{courts.map((c) => <button key={c.id} type="button" disabled={busy} aria-pressed={c.id === d.coach.last_court_id} onClick={() => pick(c.id)}>{c.name}</button>)}</div>
+      <div className="pick">{courts.map((c) => { const free = first0 ? courtFree(d, c.id, first0.day, first0.start_time, d.coach.slot_len) : true; return <button key={c.id} type="button" disabled={busy} aria-pressed={asked ? c.id === asked.id : c.id === d.coach.last_court_id} onClick={() => pick(c.id)}>{c.name}{free ? '' : ' · taken'}</button>; })}</div>
       {!courts.length && <p className="empty">No courts set up yet.</p>}
     </Sheet>
   );
@@ -212,7 +216,9 @@ function AssignSheet({ r, onClose }: { r: Request; onClose: () => void }) {
 
 function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
   const { d, run, place: lastPlace, setPlace } = useApp();
-  const taken = slotsOn(d, day).map((s) => hm(s.start_time));
+  // starts that would overlap one of my sessions that day (any place)
+  const mine = slotsOn(d, day);
+  const overlaps = (t: string, l: number) => mine.some((s) => toMin(hm(s.start_time)) < toMin(t) + l && toMin(t) < toMin(hm(s.start_time)) + s.duration);
   const places = myPlaces(d);
   const [pl, setPl] = useState(lastPlace && places.some((p) => p.id === lastPlace.id) ? lastPlace.id : places[0]?.id || '');
   const place = places.find((p) => p.id === pl) || null;
@@ -220,7 +226,7 @@ function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
   const [len, setLen] = useState(String(d.coach.slot_len));
   const times = timesFor(place, Number(len));
   const firstFree = (cs: typeof courts, t: string, l: number) => { const last = d.coach.last_court_id && cs.some((c) => c.id === d.coach.last_court_id) ? d.coach.last_court_id : null; const free = (id: string) => courtFree(d, id, day, t, l); return (last && free(last) ? last : cs.find((c) => free(c.id))?.id) || last || cs[0]?.id || ''; };
-  const [time, setTime] = useState(times.find((t) => t >= '17:00' && !taken.includes(t)) || times[0] || '17:00');
+  const [time, setTime] = useState(times.find((t) => t >= '17:00' && !overlaps(t, d.coach.slot_len)) || times[0] || '17:00');
   const [kind, setKind] = useState('private');
   const [court, setCourt] = useState(() => firstFree(courts, time, d.coach.slot_len));
   const pickLen = (v: string) => { setLen(v); const tt = timesFor(place, Number(v)); if (!tt.includes(time)) setTime(tt[tt.length - 1] || time); };
@@ -238,7 +244,7 @@ function AddSlot({ day, onDone }: { day: string; onDone: () => void }) {
   return (
     <div className="dadd">
       {places.length > 1 && <select aria-label="Place" value={pl} onChange={(e) => pickPlace(e.target.value)}>{places.map((p) => <option key={p.id} value={p.id}>{d.providers.length > 1 ? `${d.providers.find((x) => x.id === p.provider_id)?.name} · ` : ''}{p.name}</option>)}</select>}
-      <select aria-label="Start time" value={time} onChange={(e) => setTime(e.target.value)}>{times.map((t) => { const free = !court || courtFree(d, court, day, t, Number(len)); return <option key={t} disabled={taken.includes(t) || !free}>{t}{free ? '' : ' · taken'}</option>; })}</select>
+      <select aria-label="Start time" value={time} onChange={(e) => setTime(e.target.value)}>{times.map((t) => { const free = !court || courtFree(d, court, day, t, Number(len)); const ov = overlaps(t, Number(len)); return <option key={t} disabled={ov || !free}>{t}{ov ? ' · you have a session' : free ? '' : ' · taken'}</option>; })}</select>
       <select aria-label="Length" value={len} onChange={(e) => pickLen(e.target.value)}>{['60', '90', '120'].map((v) => <option key={v} value={v}>{v} min</option>)}</select>
       <select aria-label="Court" value={court} onChange={(e) => setCourt(e.target.value)}>{courts.map((c) => { const free = courtFree(d, c.id, day, time, Number(len)); return <option key={c.id} value={c.id}>{c.name}{free ? '' : ' · taken'}</option>; })}</select>
       {!anyCourtFree(d, day, time, Number(len), pl || null) && <span className="muted" style={{ fontSize: 12 }}>Every court is taken at {time}.</span>}
@@ -300,7 +306,7 @@ function ReleaseSheet({ onClose }: { onClose: () => void }) {
 function WhatsAppSheet({ r, onClose }: { r: Release; onClose: () => void }) {
   const { d, run, toast } = useApp();
   const open = d.slots.filter((s) => s.release_id === r.id && s.status === 'open').sort((a, b) => (a.day + a.start_time).localeCompare(b.day + b.start_time));
-  const [text, setText] = useState(d.coach.wa_template.replace('{slots}', open.map((s) => `• ${fmt(s.day)} · ${hm(s.start_time)} (${s.duration} min)`).join('\n') || '(every slot is already booked)'));
+  const [text, setText] = useState(d.coach.wa_template.replace('{slots}', open.map((s) => `• ${fmt(s.day)} · ${hm(s.start_time)} (${s.duration} min)${myPlaces(d).length > 1 && placeOfCourt(d, s.court_id) ? ` · ${placeOfCourt(d, s.court_id)!.name}` : ''}`).join('\n') || '(every slot is already booked)'));
   const copy = () => navigator.clipboard?.writeText(text).then(() => toast('Copied. Paste it into your WhatsApp group.'), () => toast('Select the text and copy it'));
   return (
     <Sheet onClose={onClose} labelledBy="wa-h">

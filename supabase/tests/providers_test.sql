@@ -278,9 +278,9 @@ reset role; reset request.jwt.claim.sub;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d2';
 select '7 anna removed from B' t, public.remove_coach_from_provider(:'prov_b', :'ca') >= 0 as ok;   -- t
 reset role; reset request.jwt.claim.sub;
-select '7 mia lost her provider' t, provider_id is null as ok from players where email = 'mia@x.ch';   -- t
+select '7 mia keeps her provider' t, provider_id = :'prov_b' as ok from players where email = 'mia@x.ch';   -- t
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
-select '7 mia now sees annas remaining places' t, string_agg(name, ',') from places;    -- Bandeja
+select '7 mia sees no place until her coach has one there' t, count(*) from places;    -- 0
 reset role; reset request.jwt.claim.sub;
 -- ---------------------------------------------------------------- 8. a club registers itself; the main admin invites place desks
 insert into auth.users (id,email,email_confirmed_at) values ('00000000-0000-0000-0000-0000000000e1','owner@z.ch',now()), ('00000000-0000-0000-0000-0000000000e2','front@z.ch',now());
@@ -318,4 +318,67 @@ reset role; reset request.jwt.claim.sub;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e1';
 select public.remove_place_desk(:'front_admin');
 select '8 desk removed' t, count(*) from venue_admins where email = 'front@z.ch';                                    -- 0
+reset role; reset request.jwt.claim.sub;
+-- ---------------------------------------------------------------- 9. QA fixes (0023)
+reset role; reset request.jwt.claim.sub;
+-- desk B must not see Lena (Anna's player at A) nor her requests; Mia (now without provider) is visible to A's desk
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d2';
+select '9 desk B sees no A players' t, count(*) from players where email = 'lena@x.ch';            -- 0
+select '9 desk B sees no A requests' t, count(*) from booking_requests r join players p on p.id = r.player_id where p.email = 'lena@x.ch';   -- 0
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select '9 desk A sees lena' t, count(*) from players where email = 'lena@x.ch';                     -- 1
+reset role; reset request.jwt.claim.sub;
+-- a request at a place: outside the hours refused, inside stored with the place; accept picks a court there
+insert into provider_coaches (provider_id, coach_id, status) values (:'prov_b', :'ca', 'active') on conflict (provider_id, coach_id) do update set status = 'active';
+update players set provider_id = :'prov_b' where email = 'mia@x.ch';
+select id as place_oer from places where name = 'JPadel Oerlikon' \gset
+update places set open_time = '09:00', close_time = '21:00' where id = :'place_oer';
+insert into work_days (coach_id, day) values (:'ca', current_date + 5) on conflict do nothing;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select public.request_session(:'ca', current_date+5, '07:00', 'private', '{}', '{}', null, 1, null, :'place_oer');   -- ERROR: JPadel Oerlikon is open 09:00 to 21:00.
+select public.request_session(:'ca', current_date+5, '20:30', 'private', '{}', '{}', null, 1, null, :'place_oer');   -- ERROR: JPadel Oerlikon is open 09:00 to 21:00.
+select public.request_session(:'ca', current_date+5, '10:00', 'private', '{}', '{}', null, 1, null, :'place_a1');    -- ERROR: That place is not at your provider.
+select public.request_session(:'ca', current_date+5, '10:00', 'private', '{}', '{}', null, 1, null, :'place_oer') as rq3 \gset
+select '9 request carries the place' t, place_id = :'place_oer' as ok, court_id is null as no_court from booking_requests where id = :'rq3';   -- t | t
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.accept_requests(array[:'rq3'::uuid], :'bc1');          -- ERROR: Mia does not train at that place.
+select public.accept_requests(array[:'rq3'::uuid], null, :'place_a1');   -- ERROR: Mia does not train at that place.
+select '9 accepted at the requested place' t, public.accept_requests(array[:'rq3'::uuid]);   -- 1
+select '9 slot at Oerlikon' t, (select place_id from courts where id = s.court_id) = :'place_oer' as ok from slots s where request_id = :'rq3';   -- t
+-- deleting the booked session cancels the request
+delete from slots where request_id = :'rq3';
+select '9 request cancelled with the session' t, status from booking_requests where id = :'rq3';   -- cancelled
+reset role; reset request.jwt.claim.sub;
+-- renaming a skill follows a paused test
+insert into test_drafts (coach_id, player_id, scores, fed, balls) select :'ca', id, '{"Wall play": 3}', '{"Wall play": 7}', 12 from players where email = 'lena@x.ch';
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.rename_skill(:'ca', 'Wall play', 'Walls');
+reset role; reset request.jwt.claim.sub;
+select '9 draft renamed' t, scores::text, fed::text, balls from test_drafts where coach_id = :'ca';   -- {"Walls": 3} | {"Walls": 7} | 12
+-- player cards stop at the provider: Mia (B) does not see Lena (A), both Anna's players
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select '9 mia sees no card of lena' t, count(*) from player_cards where id = (select id from players where email = 'lena@x.ch');   -- 0
+select '9 mia sees herself' t, count(*) from player_cards where id = (select id from players where email = 'mia@x.ch');           -- 1
+reset role; reset request.jwt.claim.sub;
+-- a request with nothing named is confirmed at the player's own provider, never elsewhere
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select public.request_session(:'ca', current_date+5, '14:00', 'private', '{}', '{}', null, 1) as rq4 \gset
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select '9 accepted with nothing named' t, public.accept_requests(array[:'rq4'::uuid]);   -- 1
+select '9 lands at the players provider' t, (select p.provider_id from courts c join places p on p.id = c.place_id where c.id = s.court_id) = :'prov_b' as ok from slots s where request_id = :'rq4';   -- t
+reset role; reset request.jwt.claim.sub;
+-- group partners stop at the provider too
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a5';
+select '9 mia has no mates at A' t, count(*) from public.my_mates() m join players p on p.id = m where p.email = 'lena@x.ch';   -- 0
+reset role; reset request.jwt.claim.sub;
+-- a court in a tournament cannot be removed; hours cannot cut existing sessions; bands must rise
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select public.set_place_hours(:'place_a1', '10:00', '12:00');   -- ERROR: ... would fall outside those hours. Move them first.
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+update coaches set bands = '{10,30,20,28,34,40,46}' where id = :'ca';   -- ERROR: Level 3 must start above level 2.
+update coaches set wa_template = 'Hi all' where id = :'ca';              -- ERROR: The WhatsApp message needs {slots} where the times go.
 reset role; reset request.jwt.claim.sub;

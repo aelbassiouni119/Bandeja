@@ -9,23 +9,29 @@ export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: bo
   const { d, today, run, toast } = useApp();
   const p = d.players.find((x) => x.id === pid)!;
   const draft = d.drafts.find((x) => x.player_id === pid);
-  const [scores, setScores] = useState<Record<string, number>>(draft?.scores || {});
-  const [fed, setFed] = useState<Record<string, number>>(draft?.fed || {});
-  const [press, setPress] = useState<Record<string, number>>(draft?.pressure || {});
-  const [fedQ, setFedQ] = useState<Record<string, number>>(draft?.fed_quality || {});
-  const [pressQ, setPressQ] = useState<Record<string, number>>(draft?.pressure_quality || {});
+  const only = (o: Record<string, number> | undefined) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => d.skills.some((s) => s.name === k)));   // skills removed since are dropped
+  const [scores, setScores] = useState<Record<string, number>>(only(draft?.scores));
+  const [fed, setFed] = useState<Record<string, number>>(only(draft?.fed));
+  const [press, setPress] = useState<Record<string, number>>(only(draft?.pressure));
+  const [fedQ, setFedQ] = useState<Record<string, number>>(only(draft?.fed_quality));
+  const [pressQ, setPressQ] = useState<Record<string, number>>(only(draft?.pressure_quality));
   // Every tap is kept: the draft row is written 600 ms after the last change, so closing the sheet loses nothing.
   const dirty = useRef(false), saved = useRef(false);
+  // the balls per block are fixed when the test starts, so an old test never reads "10/20" after the setting changes
+  const balls = draft?.balls || d.coach.test_balls || 10;
+  const row = useRef({});
+  row.current = { coach_id: d.coach.id, player_id: pid, scores, fed, pressure: press, fed_quality: fedQ, pressure_quality: pressQ, balls };
+  const writeDraft = () => { if (saved.current || !dirty.current) return; supabase.from('test_drafts').upsert(row.current, { onConflict: 'player_id' }).then(() => {}); };
   useEffect(() => {
     if (!dirty.current || saved.current) return;
-    const t = window.setTimeout(() => { if (saved.current) return; supabase.from('test_drafts').upsert({ coach_id: d.coach.id, player_id: pid, scores, fed, pressure: press, fed_quality: fedQ, pressure_quality: pressQ }, { onConflict: 'player_id' }).then(() => {}); }, 600);
+    const t = window.setTimeout(writeDraft, 600);
     return () => window.clearTimeout(t);
-  }, [scores, fed, press, fedQ, pressQ, d.coach.id, pid]);
+  }, [scores, fed, press, fedQ, pressQ, d.coach.id, pid]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => writeDraft(), []);   // closing the sheet writes the last taps at once   // eslint-disable-line react-hooks/exhaustive-deps
   const touch = () => { dirty.current = true; };
   const close = () => { if (!saved.current && (Object.keys(scores).length || Object.keys(fed).length || Object.keys(press).length)) toast(`Paused. Continue ${first(p.name)}'s test from the Players tab.`); onClose(); };
   const [result, setResult] = useState(false);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const balls = d.coach.test_balls || 10;
   const skills = d.skills, maxPts = skills.reduce((t, s) => t + s.weight * 5, 0);
   const done = skills.filter((s) => scores[s.name]).length, partial = skills.reduce((t, s) => t + (scores[s.name] || 0) * s.weight, 0);
   const r = levelFrom(scores, skills, d.coach);
@@ -35,7 +41,7 @@ export function LevelTest({ pid, fromAdd, onClose }: { pid: string; fromAdd?: bo
   async function save(apply: boolean) {
     setBusy(true); setErr('');
     try {
-      const ins = await supabase.from('assessments').insert({ coach_id: d.coach.id, player_id: pid, day: today, scores, weights, fed, pressure: press, fed_quality: fedQ, pressure_quality: pressQ, total: r.total, max_total: r.max, level: r.level, weak: r.weak });
+      const ins = await supabase.from('assessments').insert({ coach_id: d.coach.id, player_id: pid, day: today, scores, weights, fed, pressure: press, fed_quality: fedQ, pressure_quality: pressQ, balls, total: r.total, max_total: r.max, level: r.level, weak: r.weak });
       if (ins.error) throw ins.error;
       saved.current = true;
       await supabase.from('test_drafts').delete().eq('player_id', pid);

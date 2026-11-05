@@ -279,7 +279,7 @@ details.guide p{margin:10px 0 0;color:var(--muted);font-size:13.5px}
 .cal-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
 .weeknav{display:flex;align-items:center;gap:6px}
 .weeknav .rng{font-family:var(--f-mono);font-size:13.5px;min-width:140px;text-align:center}
-.week{display:grid;grid-template-columns:repeat(7,minmax(136px,1fr));gap:8px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x proximity}
+.week{display:grid;grid-template-columns:repeat(7,minmax(118px,1fr));gap:8px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x proximity}
 .day{scroll-snap-align:start;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);display:flex;flex-direction:column;min-width:0}
 .day.off{background:repeating-linear-gradient(135deg,var(--surface) 0 7px,var(--bg) 7px 14px)}
 .day.past{opacity:.45}

@@ -23,8 +23,16 @@ select '1 bob linked (confirmed user)' t, user_id is not null as ok from coaches
 select '1 bob has seeded skills' t, count(*) > 0 as ok from test_skills where coach_id = :'coach_b';                           -- true
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 -- 5. A adds a player with Bob's email / updates Lena to Bob's email
-insert into players (coach_id,name,email) values (:'coach_a','Bobby','bob@x.ch');   -- ERROR: That email belongs to a coach.
-update players set email = 'bob@x.ch' where email = 'lena@x.ch';                    -- ERROR: That email belongs to a coach.
+insert into players (coach_id,name,email) values (:'coach_a','Bobby','bob@x.ch');   -- ok: a coach may be another coach's player (both views)
+select '1 bob is also hassans player' t, user_id is not null as linked from players where email = 'bob@x.ch';   -- t
+delete from players where email = 'bob@x.ch';
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b2';
+insert into players (coach_id,name,email) values (:'coach_b','Bob self','bob@x.ch');   -- ok: a coach may try the player side with themselves
+select '1 bob is his own player too' t, count(*) from players where email = 'bob@x.ch';   -- 1
+delete from players where email = 'bob@x.ch';
+reset role; reset request.jwt.claim.sub;
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select '5 lena unchanged' t, count(*) from players where email = 'lena@x.ch';       -- 1
 reset role;
 -- 4/6. Bob acts as coach: separate workspace

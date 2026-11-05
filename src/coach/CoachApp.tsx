@@ -10,6 +10,7 @@ import { ReviewFlow, type ReviewQueue } from './ReviewFlow';
 import { LevelTest } from './LevelTest';
 import { PlayerList, PlayerPage } from './Players';
 import { GroupList, GroupPage } from './Groups';
+import { ProviderInviteBanner } from './Calendar';
 import { CoachCalendar } from './Calendar';
 import { AsksPage } from './Asks';
 import { CoachSettings } from './Settings';
@@ -35,7 +36,7 @@ function DraftBanners() {
   const ui = useCoachUI();
   const list = d.drafts.filter((x) => d.players.some((p) => p.id === x.player_id)).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 3);
   return <>{list.map((x) => {
-    const n = Object.keys(x.scores).length, total = d.skills.length;
+    const n = d.skills.filter((s) => x.scores[s.name]).length, total = d.skills.length;   // skills removed since are not counted
     return (
       <div className="banner" key={x.player_id}>
         <span className="pulse" aria-hidden="true" />
@@ -83,6 +84,7 @@ export function CoachApp() {
         { to: '/tournaments', label: 'Tournaments', icon: 'trophy' },
         { to: '/settings', label: 'Settings', icon: 'settings' },
       ]}>
+        {d.links.filter((l) => l.status === 'invited').map((l) => <ProviderInviteBanner key={l.provider_id} providerId={l.provider_id} />)}
         <Routes>
           <Route path="/players" element={<PlayerList />} />
           <Route path="/players/:id" element={<PlayerPage />} />

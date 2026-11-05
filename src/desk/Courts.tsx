@@ -23,6 +23,8 @@ export function CourtsPage() {
   const n = courts.length;
   const slots = d.slots.filter((s) => s.day === day && !!s.court_id && ids.includes(s.court_id));
   const rentals = d.rentals.filter((r) => r.day === day && ids.includes(r.court_id));
+  const blocks = d.blocks.filter((b) => b.day === day && ids.includes(b.court_id));
+  const mainPicker = d.admin.place_id === null && d.places.length > 1;   // DeskApp already shows the place picker
   const coach = (id: string) => first(d.coaches.find((c) => c.id === id)?.name || 'Coach');
   const pending = (s: Slot) => d.moves.some((m: Move) => m.slot_id === s.id && m.status === 'open');
   const people = (s: Slot) => [s.booked_by, ...d.slotParty.filter((p) => p.slot_id === s.id && p.status === 'joined').map((p) => p.player_id)]
@@ -37,7 +39,7 @@ export function CourtsPage() {
   return (
     <div className="stack-v">
       <div className="head-row"><div>
-        <PickTitle label="Place" value={place?.id || null} onChange={setPlace} options={d.places.map((p) => ({ id: p.id, name: p.name, detail: `${courtsAt(d, p.id).length} court${courtsAt(d, p.id).length === 1 ? '' : 's'} · open ${p.open_time.slice(0, 5)}–${p.close_time.slice(0, 5)}` }))} />
+        {mainPicker ? <h2 className="h2">{place?.name || 'Courts'}</h2> : <PickTitle label="Place" value={place?.id || null} onChange={setPlace} options={d.places.map((p) => ({ id: p.id, name: p.name, detail: `${courtsAt(d, p.id).length} court${courtsAt(d, p.id).length === 1 ? '' : 's'} · open ${p.open_time.slice(0, 5)}–${p.close_time.slice(0, 5)}` }))} />}
         <p className="muted sub">{slots.length} session{slots.length === 1 ? '' : 's'} · {rentals.length} rental{rentals.length === 1 ? '' : 's'}{place ? ` · open ${place.open_time.slice(0, 5)}–${place.close_time.slice(0, 5)}` : ''}</p></div>
         <div className="daynav">
           <button className="btn sm" onClick={() => setDay(addDays(day, -1))} aria-label="Previous day">‹</button>
@@ -55,6 +57,9 @@ export function CourtsPage() {
                 <div key={s.id} className={'blk sess' + (s.status === 'open' ? ' open' : s.status === 'draft' ? ' draft' : '')} style={{ top: top(s.start_time), height: (s.duration / 30) * RH - 3 }} onClick={() => setSess(s)} onKeyDown={(e) => { if (e.key === 'Enter') setSess(s); }} role="button" tabIndex={0}>
                   <b>{hm(s.start_time)} · {coach(s.coach_id)}</b><small>{pending(s) ? 'Move pending · ' : ''}{s.status === 'draft' ? 'Draft, not released yet' : s.status === 'open' ? 'Offered, not booked yet' : s.kind === 'group' ? 'Group session' : people(s) || 'Session'}</small>
                 </div>
+              ))}
+              {blocks.filter((b) => b.court_id === c.id).map((b, k) => (
+                <div key={'t' + k} className="blk taken" style={{ top: top(b.start_time), height: (b.duration / 30) * RH - 3 }} title="Tournament match"><small>{hm(b.start_time)} · tournament</small></div>
               ))}
               {rentals.filter((r) => r.court_id === c.id).map((r) => (
                 <div key={r.id} className="blk rent" style={{ top: top(r.start_time), height: (r.duration / 30) * RH - 3 }} onClick={() => setRent({ r, court: r.court_id, time: hm(r.start_time) })} onKeyDown={(e) => { if (e.key === 'Enter') setRent({ r, court: r.court_id, time: hm(r.start_time) }); }} role="button" tabIndex={0}>

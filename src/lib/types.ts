@@ -33,6 +33,7 @@ export type Request = {
   slot_id: string | null;                       // the offered slot this request is for; null for an off-day request
   seats: number;                                // group: how many players in total (2 or 3)
   court_id?: string | null;                     // the court the player asked for (0019)
+  place_id?: string | null;                     // the place the player asked for (0023)
   decline_reason: 'filled' | 'coach' | null;
 };
 export type NotifKind = 'confirmed' | 'filled' | 'invite' | 'invite_answer' | 'cancelled' | 'group_joined' | 'group_confirmed' | 'declined' | 'moved'
@@ -52,12 +53,12 @@ export type Review = {
 export type ReviewPrivate = { review_id: string; flags: string[] };
 export type Assessment = {
   id: string; player_id: string; day: string; scores: Record<string, number>; weights: Record<string, number>;
-  fed: Record<string, number>; pressure: Record<string, number>; fed_quality?: Record<string, number>; pressure_quality?: Record<string, number>;
+  fed: Record<string, number>; pressure: Record<string, number>; fed_quality?: Record<string, number>; pressure_quality?: Record<string, number>; balls?: number;
   total: number; max_total: number; level: number; weak: string | null; created_at: string;
 };
 export type Ask = { id: string; player_id: string; text: string; status: 'open' | 'planned'; created_at: string };
 // an unfinished level test, one per player; coach only
-export type TestDraft = { coach_id: string; player_id: string; scores: Record<string, number>; fed: Record<string, number>; pressure: Record<string, number>; fed_quality?: Record<string, number>; pressure_quality?: Record<string, number>; updated_at: string };
+export type TestDraft = { coach_id: string; player_id: string; scores: Record<string, number>; fed: Record<string, number>; pressure: Record<string, number>; fed_quality?: Record<string, number>; pressure_quality?: Record<string, number>; balls?: number; updated_at: string };
 
 export type View = 'coach' | 'player' | 'desk';
 export type Provider = { id: string; name: string; country?: string; city?: string | null };
@@ -118,6 +119,7 @@ export type DeskData = {
   slotParty: SlotParty[];
   rentals: Rental[];
   moves: Move[];
+  blocks: { court_id: string; day: string; start_time: string; duration: number }[];   // tournament matches on the courts
 };
 
 // ---------- tournaments (0017) ----------

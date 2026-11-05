@@ -27,7 +27,7 @@ export function PlacesPage() {
       </div>}
       {shown.map((p) => <PlaceCard key={p.id} p={p} />)}
       {!d.places.length && <p className="empty">No places yet. Add your first place below, then its courts and the desk who runs it.</p>}
-      {wide && !place && <div className="panel"><h3>Add a place</h3>
+      {wide && <div className="panel"><h3>Add a place</h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <input type="text" style={{ flex: '1 1 200px', width: 'auto' }} placeholder="Name, e.g. Oerlikon" aria-label="Place name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
           <button className="btn primary" onClick={add} disabled={busy || name.trim().length < 2}>Add</button>
