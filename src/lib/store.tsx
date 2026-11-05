@@ -50,7 +50,7 @@ export async function loadData(uid: string, view: View = 'coach'): Promise<LoadR
     maybe<boolean>(supabase.rpc('is_venue_admin'), false).then((v) => v === true),
   ]);
   const coachRows = coachIds.length ? await must<Coach[]>(supabase.from('coaches').select('*').in('id', coachIds).order('created_at').order('id')) : [];
-  const asPlayer = coachRows.length ? mine.find((p) => p.coach_id === coachRows[0].id) : mine[0];
+  const asPlayer = mine[0];   // a coach may also be a player of another coach (or of themselves, for testing)
   const views: View[] = [];
   if (coachRows.length) views.push('coach');
   if (asPlayer || (!coachRows.length && mine.length)) views.push('player');

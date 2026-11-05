@@ -353,9 +353,11 @@ select public.add_coach_to_provider(:'prov', 'nope', 'Nope N');        -- ERROR:
 select public.add_coach_to_provider(:'prov', 'dani@x.ch', 'Dani D') as cd \gset
 reset role;
 set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
-insert into players (coach_id,name,email) values (:'ch','Bea again','bea@x.ch');     -- ERROR: That email belongs to a coach.
-insert into players (coach_id,name,email) values (:'ch','Carla P','carla@x.ch');     -- ERROR: That email belongs to a coach.
-update players set email = 'dani@x.ch' where id = :'marco';                          -- ERROR: That email belongs to a coach.
+insert into players (coach_id,name,email) values (:'ch','Bea again','bea@x.ch');     -- ok: coach Bea is also Hassan's player
+select '3c bea has a player row too' t, count(*) from players where email = 'bea@x.ch';   -- 1
+delete from players where email = 'bea@x.ch';
+insert into players (coach_id,name,email) values (:'ch','Hassan self','hassan@x.ch'); -- ok: a coach may be their own player
+delete from players where email = 'hassan@x.ch';
 insert into players (coach_id,name,email) values (:'ch','Desk P','desk@x.ch');       -- ERROR: That email belongs to the desk. Use a personal email for a player account.
 select '3c desk is not a player' t, count(*) from players where email = 'desk@x.ch';  -- 0
 delete from players where email = 'desk@x.ch';

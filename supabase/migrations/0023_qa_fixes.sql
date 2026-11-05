@@ -318,3 +318,17 @@ begin
   insert into venue_admins (email, provider_id, place_id) values (em, pid, plid)
     on conflict (email) do update set provider_id = excluded.provider_id, place_id = excluded.place_id;
 end $$;
+
+-- ---------------------------------------------------------------- H. a coach may be another coach's player
+-- Added by that coach with the same email, they get both views: their own coach side and a player side with the
+-- coach who added them (or with themselves, to try the player side).
+create or replace function public.guard_player_email() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.email := lower(trim(new.email));
+  if exists (select 1 from venue_admins where email = new.email) then raise exception 'That email belongs to the desk. Use a personal email for a player account.'; end if;
+  if exists (select 1 from players where email = new.email and coach_id <> new.coach_id and id <> new.id) then
+    raise exception 'That player already has a coach.';
+  end if;
+  return new;
+end $$;
