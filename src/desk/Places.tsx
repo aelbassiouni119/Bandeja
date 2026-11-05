@@ -45,6 +45,7 @@ function PlaceCard({ p }: { p: Place }) {
   const [court, setCourt] = useState(''); const [busy, setBusy] = useState(false);
   const [rename, setRename] = useState<{ kind: 'place' | 'court'; id: string; name: string } | null>(null);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  const [removePlace, setRemovePlace] = useState(false);
   const setHours = (o: string, c: string) => run(() => supabase.rpc('set_place_hours', { p_place: p.id, p_open: o, p_close: c }), 'Hours saved');
   const addCourt = async () => {
     const n = court.trim() || `Court ${courts.length + 1}`; if (busy) return;
@@ -52,7 +53,7 @@ function PlaceCard({ p }: { p: Place }) {
   };
   return (
     <div className="panel">
-      <h3>{p.name} <button className="btn sm" onClick={() => setRename({ kind: 'place', id: p.id, name: p.name })}>Rename</button></h3>
+      <h3>{p.name} <button className="btn sm" onClick={() => setRename({ kind: 'place', id: p.id, name: p.name })}>Rename</button>{wide && <button className="btn sm" onClick={() => setRemovePlace(true)}>Remove</button>}</h3>
       <div className="row2">
         <div className="field"><label htmlFor={'op-' + p.id}>Opens</label><select id={'op-' + p.id} value={p.open_time.slice(0, 5)} onChange={(e) => setHours(e.target.value, p.close_time.slice(0, 5))}>{HOURS.map((t) => <option key={t}>{t}</option>)}</select></div>
         <div className="field"><label htmlFor={'cl-' + p.id}>Closes</label><select id={'cl-' + p.id} value={p.close_time.slice(0, 5)} onChange={(e) => setHours(p.open_time.slice(0, 5), e.target.value)}>{HOURS.map((t) => <option key={t}>{t}</option>)}</select></div>
@@ -72,7 +73,38 @@ function PlaceCard({ p }: { p: Place }) {
       </div>
       {rename && <RenameSheet {...rename} onClose={() => setRename(null)} />}
       {removing && <RemoveCourtSheet {...removing} onClose={() => setRemoving(null)} />}
+      {removePlace && <RemovePlaceSheet p={p} onClose={() => setRemovePlace(false)} />}
     </div>
+  );
+}
+
+// Removing a place is final, so the main admin types their password again before it goes.
+function RemovePlaceSheet({ p, onClose }: { p: Place; onClose: () => void }) {
+  const { d, run, today, toast } = useDesk();
+  const ids = courtsAt(d, p.id).map((c) => c.id);
+  const upcoming = d.slots.filter((s) => s.court_id && ids.includes(s.court_id) && s.day >= today).length + d.rentals.filter((r) => ids.includes(r.court_id) && r.day >= today).length;
+  const past = d.slots.filter((s) => s.court_id && ids.includes(s.court_id) && s.day < today).length;
+  const [pw, setPw] = useState(''); const [busy, setBusy] = useState(false);
+  const blocked = upcoming > 0 || past > 0;
+  const go = async () => {
+    if (busy || blocked || !pw) return;
+    setBusy(true);
+    const { error } = await supabase.auth.signInWithPassword({ email: d.me.email, password: pw });
+    if (error) { toast('Wrong password.'); setBusy(false); return; }
+    const ok = await run(() => supabase.rpc('remove_place', { p_place: p.id }), `${p.name} removed`);
+    setBusy(false); if (ok) onClose();
+  };
+  return (
+    <Sheet onClose={onClose} labelledBy="rmp-h">
+      <SheetHead id="rmp-h" eyebrow="Remove place" title={p.name} onClose={onClose} />
+      {upcoming > 0 ? <p className="muted" style={{ margin: 0 }}>{upcoming} upcoming session{upcoming === 1 ? '' : 's'} or rental{upcoming === 1 ? '' : 's'} sit at this place. Move or cancel them first.</p>
+        : past > 0 ? <p className="muted" style={{ margin: 0 }}>Sessions were played here, so the place is kept as history. Rename it instead.</p>
+        : <>
+          <p className="muted" style={{ margin: 0 }}>This removes {p.name}, its {ids.length} court{ids.length === 1 ? '' : 's'}, its desk logins and any finished tournaments here. This cannot be undone.</p>
+          <div className="field"><label htmlFor="rmp-pw">Your password, to confirm</label><input type="password" id="rmp-pw" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') go(); }} /></div>
+        </>}
+      <div className="sheet-foot"><div className="r"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || blocked || !pw} onClick={go}>Remove place</button></div></div>
+    </Sheet>
   );
 }
 

@@ -34,6 +34,7 @@ export type Request = {
   seats: number;                                // group: how many players in total (2 or 3)
   court_id?: string | null;                     // the court the player asked for (0019)
   place_id?: string | null;                     // the place the player asked for (0023)
+  duration: number;                             // minutes the player asked for (0024)
   decline_reason: 'filled' | 'coach' | null;
 };
 export type NotifKind = 'confirmed' | 'filled' | 'invite' | 'invite_answer' | 'cancelled' | 'group_joined' | 'group_confirmed' | 'declined' | 'moved'
