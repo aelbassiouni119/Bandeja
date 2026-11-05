@@ -98,7 +98,7 @@ function DayCol({ day, adding, setAdding, toggle }: { day: string; adding: boole
     return (
       <div className="rqb" key={r.id}>
         <div className="rq">
-          <span className="trunc"><span className="num">{hm(r.start_time)}</span> {first(nameOf(d, r.player_id))}{grp ? ` · Group of ${r.seats}` : ''}{r.court_id ? <span className="muted"> · {courtName(d, r.court_id)}</span> : null}</span>
+          <span className="trunc"><span className="num">{hm(r.start_time)}</span> {first(nameOf(d, r.player_id))} <span className="muted">· {r.duration} min</span>{grp ? ` · Group of ${r.seats}` : ''}{r.court_id ? <span className="muted"> · {courtName(d, r.court_id)}</span> : null}</span>
           <span className="acts">{can && <button className="mini ok" aria-label={'Accept ' + nameOf(d, r.player_id)} onClick={() => accept([r.id])}>✓</button>}
             {grp && t < r.seats && <button className="mini" aria-label={'Add a player to ' + nameOf(d, r.player_id) + "'s session"} onClick={() => setAssign(r)}>+</button>}
             <button className="mini" aria-label={'Decline ' + nameOf(d, r.player_id)} onClick={() => decline(r)}>×</button></span>
@@ -182,7 +182,7 @@ function CourtSheet({ reqs, onPick, onClose }: { reqs: Request[]; onPick: (cid: 
       <SheetHead id="ct-h" eyebrow={n > 1 ? `${n} sessions` : 'Confirm'} title={places.length > 1 ? 'Where?' : 'Which court?'} onClose={onClose} />
       {first0 && (asked || first0.place_id) && <p className="muted" style={{ margin: 0, fontSize: 13 }}>{first(nameOf(d, first0.player_id))} asked for {asked ? `${asked.name} at ${d.places.find((p) => p.id === asked.place_id)?.name || ''}` : d.places.find((p) => p.id === first0.place_id)?.name || 'a place'}.</p>}
       {places.length > 1 && <PlacePick places={places} value={pl} onChange={setPl} />}
-      <div className="pick">{courts.map((c) => { const free = first0 ? courtFree(d, c.id, first0.day, first0.start_time, d.coach.slot_len) : true; return <button key={c.id} type="button" disabled={busy} aria-pressed={asked ? c.id === asked.id : c.id === d.coach.last_court_id} onClick={() => pick(c.id)}>{c.name}{free ? '' : ' · taken'}</button>; })}</div>
+      <div className="pick">{courts.map((c) => { const free = first0 ? courtFree(d, c.id, first0.day, first0.start_time, first0.duration) : true; return <button key={c.id} type="button" disabled={busy} aria-pressed={asked ? c.id === asked.id : c.id === d.coach.last_court_id} onClick={() => pick(c.id)}>{c.name}{free ? '' : ' · taken'}</button>; })}</div>
       {!courts.length && <p className="empty">No courts set up yet.</p>}
     </Sheet>
   );

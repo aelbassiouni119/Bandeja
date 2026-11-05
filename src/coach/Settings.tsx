@@ -22,7 +22,6 @@ export function CoachSettings() {
             <input type="text" id="c-name" defaultValue={c.name} onBlur={(e) => { const v = e.target.value.trim(); if (v.length >= 2 && v !== c.name) set({ name: v }); }} /></div></div>
       </div></div>
       <div className="panel"><h3>Bookings</h3>
-        <div className="srow-set"><span>Length of new slots</span><Pick options={[['60', '60 min'], ['90', '90 min'], ['120', '120 min']]} value={String(c.slot_len)} onChange={(v) => set({ slot_len: Number(v) })} /></div>
         <div className="srow-set"><div><b>Players first</b><div className="muted" style={{ fontSize: 13 }}>How long app players get new slots before you post them to WhatsApp</div></div>
           <Pick options={[['12', '12 h'], ['24', '24 h'], ['48', '48 h']]} value={String(c.priority_hours)} onChange={(v) => set({ priority_hours: Number(v) })} /></div>
         <div className="srow-set"><div><b>Off-day minimum</b><div className="muted" style={{ fontSize: 13 }}>Sessions that must be requested on a day you haven't added before you can accept them. A group request counts as one.</div></div>

@@ -179,7 +179,7 @@ function RequestRow({ r }: { r: Request }) {
   const leave = () => run(() => supabase.rpc('leave_request', { p_id: r.id }), 'You left that session request');
   return (
     <div className="req"><div className="body">
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}><span><b>{fmt(r.day)}</b> <span className="num">{hm(r.start_time)}</span> <span className="muted">· {r.kind === 'group' ? 'Group' : 'Private'}{seats}</span></span>{pill}</div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}><span><b>{fmt(r.day)}</b> <span className="num">{hm(r.start_time)}</span> <span className="muted">· {r.duration} min · {r.kind === 'group' ? 'Group' : 'Private'}{seats}</span></span>{pill}</div>
       {pt && <div className="party">{pt}</div>}
       {txt && <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>{txt}</div>}
       {r.status === 'open' && <div className="acts">{r.player_id === me ? <button className="btn sm" onClick={cancel}>Cancel request</button> : <button className="btn sm" onClick={leave}>Leave</button>}</div>}
@@ -194,11 +194,15 @@ function RequestForm() {
   const [placeId, setPlaceId] = useState(d.places[0]?.id || '');
   const courtsHere = courtsAt(d, placeId || null);
   const placeHere = d.places.find((p) => p.id === placeId) || null;
-  const times = timesFor(placeHere, d.coach.slot_len);   // inside the place's opening hours
+  const [mins, setMins] = useState<'60' | '90' | '120'>('90');
+  const len = Number(mins);
+  const times = timesFor(placeHere, len);   // inside the place's opening hours
   const [time, setTime] = useState(times.includes('18:00') ? '18:00' : times[Math.max(0, times.length - 3)] || '18:00');
   const [courtId, setCourtId] = useState('');   // '' = any free court at the place, the coach picks
-  const pickPlace = (id: string) => { setPlaceId(id); setCourtId(''); const tt = timesFor(d.places.find((p) => p.id === id) || null, d.coach.slot_len); if (!tt.includes(time)) setTime(tt[0] || time); };
-  const free = (t: string) => !day || (courtId ? courtFree(d, courtId, day, t, d.coach.slot_len) : anyCourtFree(d, day, t, d.coach.slot_len, placeId || null));
+  const fit = (pid: string, l: number) => { const tt = timesFor(d.places.find((p) => p.id === pid) || null, l); if (!tt.includes(time)) setTime(tt[tt.length - 1] || time); };
+  const pickPlace = (id: string) => { setPlaceId(id); setCourtId(''); fit(id, len); };
+  const pickMins = (m: '60' | '90' | '120') => { setMins(m); fit(placeId, Number(m)); };
+  const free = (t: string) => !day || (courtId ? courtFree(d, courtId, day, t, len) : anyCourtFree(d, day, t, len, placeId || null));
   const [kind, setKind] = useState<'private' | 'group'>('private');
   const [party, setParty] = useState<Party>({ party: [], guests: [] });
   const [openTo, setOpenTo] = useState(false);
@@ -221,7 +225,7 @@ function RequestForm() {
     const o = offState(d, day), dn = WDL[D(day).getDay()];
     // other players' requests may not be on this device yet, so don't promise a count
     const msg = isWork(d, day) ? 'Request sent to your coach' : o.n + 1 >= o.min ? `Request sent. ${dn} now has enough requests.` : `Request sent. ${first(d.coach.name)} opens ${dn} once ${o.min} are requested.`;
-    const ok = await run(() => supabase.rpc('request_session', { p_coach: d.coach.id, p_day: day, p_time: time, p_kind: kind, p_party: kind === 'group' ? party.party : [], p_guests: kind === 'group' ? party.guests : [], p_slot: null, p_seats: kind === 'group' ? seatsFor(party, openTo) : 1, p_court: courtId || null, p_place: placeId || null }), msg);
+    const ok = await run(() => supabase.rpc('request_session', { p_coach: d.coach.id, p_day: day, p_time: time, p_kind: kind, p_party: kind === 'group' ? party.party : [], p_guests: kind === 'group' ? party.guests : [], p_slot: null, p_seats: kind === 'group' ? seatsFor(party, openTo) : 1, p_court: courtId || null, p_place: placeId || null, p_minutes: len }), msg);
     if (ok) { setDay(null); setParty({ party: [], guests: [] }); setOpenTo(false); }
   };
   return (
@@ -236,8 +240,9 @@ function RequestForm() {
       </div>}
       <div className="row2">
         <div className="field"><label htmlFor="r-time">Start time <span className="help">{courtId ? 'only times when that court is free' : 'only times with a free court'}</span></label><select id="r-time" value={time} onChange={(e) => setTime(e.target.value)}>{times.map((t) => { const ok = free(t); return <option key={t} disabled={!ok}>{t}{ok ? '' : courtId ? ' · court taken' : ' · courts taken'}</option>; })}</select></div>
-        <div className="field"><span className="lbl">Type</span><Pick options={[['private', 'Private'], ['group', 'Group']]} value={kind} onChange={(v) => { setKind(v); if (v === 'private') setParty({ party: [], guests: [] }); }} /></div>
+        <div className="field"><span className="lbl">How long</span><Pick options={[['60', '60 min'], ['90', '90 min'], ['120', '120 min']]} value={mins} onChange={pickMins} /></div>
       </div>
+      <div className="field"><span className="lbl">Type</span><Pick options={[['private', 'Private'], ['group', 'Group']]} value={kind} onChange={(v) => { setKind(v); if (v === 'private') setParty({ party: [], guests: [] }); }} /></div>
       {kind === 'group' && <><PartyPicker value={party} onChange={setParty} /><OpenPick value={openTo} onChange={setOpenTo} n={n} /></>}
       {info}
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="btn primary" disabled={!day || !!hit || (!isWork(d, day) && offState(d, day).lapse < today) || !free(time)} onClick={send}>Send request</button></div>
