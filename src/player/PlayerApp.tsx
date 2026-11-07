@@ -27,7 +27,7 @@ export function PlayerApp() {
         <Route path="/book" element={<BookPage />} />
         <Route path="/reviews" element={<Reviews />} />
         <Route path="/tournaments" element={<TournamentsPage />} />
-        <Route path="/settings" element={<PlayerSettings />} />
+        <Route path="/settings/*" element={<PlayerSettings />} />
         <Route path="*" element={<Navigate to="/home" replace />} />
       </Routes>
     </Shell>
@@ -135,7 +135,7 @@ function NameField({ me, save }: { me: Player; save: (patch: Partial<Player>, ms
   const t = v.trim(), changed = t.length >= 2 && t !== me.name;
   const submit = () => { if (changed) save({ own_name: t }, 'Name saved'); };
   return (
-    <div className="field"><label htmlFor="ps-name">Name <span className="help">Other players see this</span></label>
+    <div className="field"><label htmlFor="ps-name">Name</label>
       <div style={{ display: 'flex', gap: 8 }}>
         <input type="text" id="ps-name" autoComplete="name" style={{ flex: 1, width: 'auto' }} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }} />
         <button className="btn primary" disabled={!changed} onClick={submit}>Save</button>
@@ -145,37 +145,88 @@ function NameField({ me, save }: { me: Player; save: (patch: Partial<Player>, ms
 }
 
 function PlayerSettings() {
+  return (
+    <Routes>
+      <Route index element={<SettingsMenu />} />
+      <Route path="profile" element={<Section title="Profile"><ProfilePanel /><AccountPanel /></Section>} />
+      <Route path="notifications" element={<Section title="Notifications"><NotifPanel /></Section>} />
+      <Route path="privacy" element={<Section title="Privacy"><PrivacyPanel /></Section>} />
+      <Route path="appearance" element={<Section title="Appearance"><Appearance /></Section>} />
+    </Routes>
+  );
+}
+
+function SettingsMenu() {
+  const groups: [string, string][][] = [
+    [['profile', 'Profile']],
+    [['notifications', 'Notifications'], ['privacy', 'Privacy']],
+    [['appearance', 'Appearance']],
+  ];
+  return (
+    <div className="set">
+      <div><h2 className="h2">Settings</h2></div>
+      {groups.map((g, i) => (
+        <div className="menu" key={i}>
+          {g.map(([to, label]) => <Link key={to} to={to} className="menu-row"><span>{label}</span><span className="chev" aria-hidden="true">›</span></Link>)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="set">
+      <Link className="back" to="/settings">← Settings</Link>
+      <div><h2 className="h2">{title}</h2></div>
+      {children}
+    </div>
+  );
+}
+
+function useSave() {
   const { d, run } = useApp();
-  const me = d.me!, onPhoto = usePhoto();
+  const me = d.me!;
   const save = (patch: Partial<Player>, msg = 'Saved') => run(() => supabase.from('players').update(patch).eq('id', me.id), msg);
+  return { me, save };
+}
+
+function ProfilePanel() {
+  const { me, save } = useSave(); const onPhoto = usePhoto();
+  return (
+    <div className="panel"><div className="tp">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}><PhotoPick name={me.name} path={me.photo_path} size="lg" label="Your profile photo" onFile={onPhoto} />
+        <div><b style={{ fontSize: 16 }}>{me.name}</b><div className="muted" style={{ fontSize: 13 }}>Level {lv(me.level)} · training since {short(me.since)}</div></div></div>
+      <div className="acct">
+        <NameField me={me} save={save} />
+        <div className="field"><label htmlFor="ps-phone">Phone</label><input type="text" id="ps-phone" inputMode="tel" autoComplete="tel" placeholder="+41 79 000 00 00" defaultValue={me.phone || ''}
+          onBlur={(e) => { if (e.target.value.trim() !== (me.phone || '')) save({ phone: e.target.value.trim() || null }, 'Phone saved'); }} /></div>
+      </div>
+    </div></div>
+  );
+}
+
+function NotifPanel() {
+  const { me, save } = useSave();
   const notif = (k: keyof Player['notif'], label: string, desc: string) => (
     <div className="srow-set"><div><b>{label}</b><div className="muted" style={{ fontSize: 13 }}>{desc}</div></div>
       <Switch on={me.notif[k]} label={label} onChange={(v) => save({ notif: { ...me.notif, [k]: v } })} /></div>
   );
   return (
-    <div className="set">
-      <div><h2 className="h2">Settings</h2><p className="muted sub">Your profile, login and how the app reaches you.</p></div>
-      <div className="panel"><h3>Profile</h3><div className="tp">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}><PhotoPick name={me.name} path={me.photo_path} size="lg" label="Your profile photo" onFile={onPhoto} />
-          <div><b style={{ fontSize: 16 }}>{me.name}</b><div className="muted" style={{ fontSize: 13 }}>Level {lv(me.level)} · training since {short(me.since)}</div></div></div>
-        <div className="acct">
-          <NameField me={me} save={save} />
-          <div className="field"><label htmlFor="ps-phone">Phone <span className="help">Optional</span></label><input type="text" id="ps-phone" inputMode="tel" autoComplete="tel" placeholder="+41 79 000 00 00" defaultValue={me.phone || ''}
-            onBlur={(e) => { if (e.target.value.trim() !== (me.phone || '')) save({ phone: e.target.value.trim() || null }, 'Phone saved'); }} /></div>
-        </div>
-      </div></div>
-      <AccountPanel />
-      <div className="panel"><h3>Notifications <span className="muted" style={{ fontSize: 11, fontWeight: 500 }}>Coming soon</span></h3>
-        <p className="muted" style={{ margin: '0 0 8px', fontSize: 13.5 }}>Choose now; these start working once notifications launch.</p>
-        {notif('slots', 'New open slots', 'When your coach releases slots, before they go to WhatsApp')}
-        {notif('reminders', 'Session reminders', 'The evening before each session')}
-        {notif('reviews', 'New reviews', 'When your coach reviews a session or a level test')}
-        {notif('invites', 'Invitations', 'When someone invites you to play')}
-      </div>
-      <div className="panel"><h3>Privacy</h3><div className="srow-set"><div><b>Let other players invite me</b><div className="muted" style={{ fontSize: 13 }}>If this is off, you won't show up when players pick who they play with. They can still add you by name as a guest.</div></div>
-        <Switch on={me.allow_invites} label="Let other players invite me" onChange={(v) => save({ allow_invites: v }, v ? 'Players can invite you' : "You're hidden from invites")} /></div></div>
-      <Appearance />
+    <div className="panel"><h3><span className="muted" style={{ fontSize: 11, fontWeight: 500 }}>Coming soon</span></h3>
+      {notif('slots', 'New open slots', 'When your coach releases slots, before they go to WhatsApp')}
+      {notif('reminders', 'Session reminders', 'The evening before each session')}
+      {notif('reviews', 'New reviews', 'When your coach reviews a session or a level test')}
+      {notif('invites', 'Invitations', 'When someone invites you to play')}
     </div>
+  );
+}
+
+function PrivacyPanel() {
+  const { me, save } = useSave();
+  return (
+    <div className="panel"><div className="srow-set"><div><b>Let other players invite me</b><div className="muted" style={{ fontSize: 13 }}>If this is off, you won't show up when players pick who they play with. They can still add you by name as a guest.</div></div>
+      <Switch on={me.allow_invites} label="Let other players invite me" onChange={(v) => save({ allow_invites: v }, v ? 'Players can invite you' : "You're hidden from invites")} /></div></div>
   );
 }
 
