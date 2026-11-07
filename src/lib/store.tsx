@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { supabase } from './supabase';
-import type { VenueAdmin, Data, DeskData, Coach, Place, Player, Provider, ProviderCoach, Slot, TestDraft, View } from './types';
+import type { Customer, VenueAdmin, Data, DeskData, Coach, Place, Player, Provider, ProviderCoach, Slot, TestDraft, View } from './types';
 import { addDays, errMsg, nowKeyIn, todayIn } from './util';
 
 type AnyData = Data | DeskData;
@@ -117,13 +117,14 @@ async function loadDesk(uid: string, views: View[]): Promise<DeskData> {
   // one week back, nine weeks ahead; the desk looks at days, not history
   const firstPlace = await maybe<{ timezone: string }[]>(supabase.from('places').select('timezone').order('position').limit(1), []);
   const today = todayIn(firstPlace[0]?.timezone || 'Europe/Zurich'), from = addDays(today, -7), to = addDays(today, 63);
-  const [user, admins, providers, places, coaches, players, courts, pending, slots, rentals, moves, blocks] = await Promise.all([
+  const [user, admins, providers, places, coaches, players, customers, courts, pending, slots, rentals, moves, blocks] = await Promise.all([
     supabase.auth.getUser().then((r) => r.data.user),
     maybe<VenueAdmin[]>(supabase.from('venue_admins').select('*').order('email'), []),
     maybe<Provider[]>(supabase.from('providers').select('*').order('name'), []),
     maybe<Place[]>(supabase.from('places').select('*').order('position').order('name'), []),
     must<Coach[]>(supabase.from('coaches').select('*').order('created_at')),
     must<Player[]>(supabase.from('players').select('*').order('name')),
+    maybe<Customer[]>(supabase.from('provider_players').select('*').order('name'), []),
     must<DeskData['courts']>(supabase.from('courts').select('*').order('name')).then(sortCourts),
     maybe<DeskData['pending']>(supabase.from('pending_coaches').select('coach_id,name,created_at').order('created_at'), []),
     must<Slot[]>(supabase.from('slots').select('*').gte('day', from).lte('day', to)),
@@ -134,7 +135,7 @@ async function loadDesk(uid: string, views: View[]): Promise<DeskData> {
   const ids = slots.map((s) => s.id);
   const slotParty = ids.length ? must<DeskData['slotParty']>(supabase.from('slot_party').select('*').in('slot_id', ids)) : Promise.resolve([] as DeskData['slotParty']);
   return { role: 'desk', views, me: { name: 'Desk', email: user?.email || '' }, admin: admins.find((a) => a.user_id === uid) || { provider_id: '', place_id: null }, admins, providers, places, pending, coaches: coaches.map((c) => ({ ...c, band_step: Number(c.band_step) })),
-    players: players.map((p) => ({ ...p, level: Number(p.level) })), courts, slots, slotParty: await slotParty, rentals, moves, blocks };
+    players: players.map((p) => ({ ...p, level: Number(p.level) })), customers, courts, slots, slotParty: await slotParty, rentals, moves, blocks };
 }
 
 export function DataProvider({ initial, uid, view, setView, children }: { initial: AnyData; uid: string; view: View; setView: (v: View) => void; children: ReactNode }) {

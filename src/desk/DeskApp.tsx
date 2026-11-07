@@ -133,23 +133,60 @@ function CoachPlan({ coachId }: { coachId: string }) {
 
 // Every customer who trains with a coach, grouped by coach. Read only.
 function CustomersPage() {
-  const { d } = useDesk();
+  const { d, run } = useDesk();
   const [q, setQ] = useState('');
+  const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [phone, setPhone] = useState(''); const [busy, setBusy] = useState(false);
+  const [invite, setInvite] = useState<{ name: string; email: string } | null>(null);
   const t = q.trim().toLowerCase();
-  const match = (p: { name: string; own_name: string | null; email: string }) => !t || p.name.toLowerCase().includes(t) || (p.own_name || '').toLowerCase().includes(t) || p.email.includes(t);
+  const match = (p: { name: string; own_name?: string | null; email: string }) => !t || p.name.toLowerCase().includes(t) || (p.own_name || '').toLowerCase().includes(t) || p.email.includes(t);
+  const waiting = d.customers.filter((c) => !c.coach_id && match(c));
+  const coaches = d.coaches.filter((c) => !d.pending.some((x) => x.coach_id === c.id));
+  const add = async () => {
+    const n = name.trim(), em = email.trim().toLowerCase(); if (busy || n.length < 2 || !em.includes('@')) return;
+    setBusy(true);
+    if (await run(() => supabase.rpc('add_customer', { p_name: n, p_email: em, p_phone: phone.trim() || null }), `${first(n)} added. Pick their coach below.`)) { setName(''); setEmail(''); setPhone(''); }
+    setBusy(false);
+  };
   return (
     <div className="stack-v"><div className="head-row"><div><h2 className="h2">Customers</h2></div></div>
+      <div className="panel"><h3>Add a customer</h3>
+        <div className="row2">
+          <div className="field"><label htmlFor="cu-name">Name</label><input type="text" id="cu-name" value={name} onChange={(e) => setName(e.target.value)} /></div>
+          <div className="field"><label htmlFor="cu-email">Email <span className="help">they sign up with it</span></label><input type="email" id="cu-email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+        </div>
+        <div className="row2">
+          <div className="field"><label htmlFor="cu-phone">Phone <span className="help">optional</span></label><input type="tel" id="cu-phone" value={phone} onChange={(e) => setPhone(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} /></div>
+          <div className="field" style={{ justifyContent: 'flex-end' }}><button className="btn primary" onClick={add} disabled={busy || name.trim().length < 2 || !email.includes('@')}>Add</button></div>
+        </div>
+      </div>
       <input type="search" placeholder="Search by name or email" aria-label="Search customers" value={q} onChange={(e) => setQ(e.target.value)} />
+      {waiting.length > 0 && <div className="panel"><h3>Waiting for a coach <span className="pill">{waiting.length}</span></h3>
+        <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>Pick the coach. They see the player at once, and the player gets that coach when they sign up.</p>
+        {waiting.map((c) => (
+          <div className="req" key={c.id}><Avatar name={c.name} path={null} />
+            <div className="body"><b>{c.name}</b><div className="muted" style={{ fontSize: 13 }}>{c.email}{c.phone ? ` · ${c.phone}` : ''}</div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                {coaches.map((co) => <button key={co.id} className="btn sm" onClick={() => run(() => supabase.rpc('assign_customer_coach', { p_customer: c.id, p_coach: co.id }), `${first(c.name)} now trains with ${first(co.name)}`)}>{first(co.name)}</button>)}
+                {!coaches.length && <span className="muted" style={{ fontSize: 13 }}>No active coach yet. Invite one from the Coaches tab.</span>}
+                <button className="btn sm" onClick={() => setInvite({ name: c.name, email: c.email })}>Invite</button>
+              </div></div></div>
+        ))}
+      </div>}
       {d.coaches.map((c) => { const ps = d.players.filter((p) => p.coach_id === c.id && match(p)); if (!ps.length) return null; return (
         <div className="panel" key={c.id}><h3>With {first(c.name)} <span className="pill">{ps.length}</span></h3>
           {ps.map((p) => (
             <div className="req" key={p.id}><Avatar name={p.own_name || p.name} path={p.photo_path} />
               <div className="body"><b>{p.name}</b>{p.own_name && p.own_name !== p.name && <span className="muted"> · goes by {p.own_name}</span>}
-                <div className="muted" style={{ fontSize: 13 }}>{p.email}{p.phone ? ` · ${p.phone}` : ''} · {p.user_id ? 'Signed up' : 'Not signed up yet'}</div></div></div>
+                <div className="muted" style={{ fontSize: 13 }}>{p.email}{p.phone ? ` · ${p.phone}` : ''} · {p.user_id ? 'Signed up' : 'Not signed up yet'}</div></div>
+              {!p.user_id && <button className="btn sm" onClick={() => setInvite({ name: p.name, email: p.email })}>Invite</button>}</div>
           ))}
         </div>
       ); })}
-      {!d.players.length && <p className="empty">No customers yet.</p>}
+      {!d.players.length && !d.customers.length && <p className="empty">No customers yet. Add one above and pick their coach.</p>}
+      {invite && <InviteSheet name={invite.name} email={invite.email} title={`Invite ${first(invite.name)}`} text={customerInviteText(invite.name, invite.email, d.providers[0]?.name || 'the club')} onClose={() => setInvite(null)} />}
     </div>
   );
+}
+function customerInviteText(name: string, email: string, club: string) {
+  return `Hi ${first(name)}! ${club} has added you to Bandeja, where you book sessions with your coach and see your reviews and level.\n\n1. Open ${window.location.origin}\n2. Tap "Create an account" and use ${email}\n3. On your phone, add it to your home screen (Share → Add to Home Screen on iPhone, menu → Install app on Android).\n\n${club}`;
 }

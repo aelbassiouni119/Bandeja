@@ -11,7 +11,9 @@ export type Player = {
   id: string; coach_id: string; user_id: string | null; name: string; own_name: string | null; email: string; phone: string | null;
   photo_path: string | null; level: number; since: string; allow_invites: boolean; notif: Notif;
   provider_id?: string | null;                  // the provider the player trains at (0019); null = any of the coach's
+  added_by_desk?: boolean;                      // the desk handed them to this coach (0025)
 };
+export type Customer = { id: string; provider_id: string; name: string; email: string; phone: string | null; coach_id: string | null; player_id: string | null; created_at: string };
 export type Card = { id: string; coach_id: string; name: string; photo_path: string | null; allow_invites: boolean };
 export type LevelPoint = { id: string; player_id: string; day: string; level: number };
 export type Group = { id: string; coach_id: string; name: string };
@@ -115,6 +117,7 @@ export type DeskData = {
   pending: { coach_id: string; name: string; created_at: string }[];   // coaches invited to the provider, not yet accepted
   coaches: Coach[];
   players: Player[];
+  customers: Customer[];      // people the desk added, handed to a coach or not yet
   courts: Court[];
   slots: Slot[];
   slotParty: SlotParty[];

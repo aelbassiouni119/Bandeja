@@ -160,7 +160,7 @@ export function PlayerPage() {
       <Link className="back" to="/players">← All players</Link>
       <div className="phead">
         <Avatar name={p.name} path={p.photo_path} size="lg" />
-        <div className="who"><h2>{p.name}</h2>{p.own_name && p.own_name !== p.name && <div className="muted">Goes by {p.own_name}</div>}<div className="muted">Training since {short(p.since)} · {rv.length} session{rv.length === 1 ? '' : 's'} reviewed</div>
+        <div className="who"><h2>{p.name}</h2>{p.own_name && p.own_name !== p.name && <div className="muted">Goes by {p.own_name}</div>}<div className="muted">Training since {short(p.since)} · {rv.length} session{rv.length === 1 ? '' : 's'} reviewed{p.added_by_desk ? ' · added by the desk' : ''}</div>
           {gs.length > 0 && <div className="gchips">{gs.map((g) => <span className="gtag" key={g.id}>{g.name}</span>)}</div>}
           <ProviderLine p={p} /></div>
         <Stepper label="Level" value={p.level} display={lv(p.level)} min={1} max={7} step={0.1} onChange={setLevel} />
