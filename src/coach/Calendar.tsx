@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Move, Place, Request, Release, Slot } from '../lib/types';
 import { addDays, D, first, fmt, fmtDT, hm, short, timesFor, toMin, WD, WDL } from '../lib/util';
-import { anyCourtFree, courtFree, courtName, courtsAt, groupName, inRequest, isWork, nameOf, offState, peopleText, photoOf, placeOfCourt, reqsOn, requestsOnSlot, seatsTaken, slotLabel, slotsOn } from '../lib/derive';
+import { anyCourtFree, courtFree, courtName, courtsAt, groupName, inRequest, isWork, nameOf, offState, peopleText, photoOf, placeOfCourt, reqsOn, requestsOnSlot, seatsTaken, slotKey, slotLabel, slotsOn } from '../lib/derive';
 import { CourtsSheet } from '../ui/CourtsSheet';
 import { Avatar, PickTitle, Sheet, SheetHead } from '../ui/kit';
 
@@ -14,7 +14,7 @@ const myPlaces = (d: { places: Place[]; links: { status: string; provider_id: st
   d.places.filter((p) => d.links.some((l) => l.status === 'active' && l.provider_id === p.provider_id));
 
 export function CoachCalendar() {
-  const { d, today, run, place, setPlace } = useApp();
+  const { d, today, nowKey, run, place, setPlace } = useApp();
   const active = d.links.filter((l) => l.status === 'active').map((l) => l.provider_id);
   const providers = d.providers.filter((p) => active.includes(p.id));
   const providerId = place ? place.provider_id : providers[0]?.id || null;
@@ -27,7 +27,8 @@ export function CoachCalendar() {
   const [wa, setWa] = useState<Release | null>(null);
   const start = addDays(baseMonday(today), 7 * off), days = [...Array(7)].map((_, k) => addDays(start, k));
   const drafts = d.slots.filter((s) => s.status === 'draft');
-  const live = d.releases.filter((r) => !r.posted && d.slots.some((s) => s.release_id === r.id));
+  // a release needs attention only while some of its slots are still offered and still ahead
+  const live = d.releases.filter((r) => !r.posted && d.slots.some((s) => s.release_id === r.id && s.status === 'open' && slotKey(s) > nowKey));
 
   const toggleDay = (day: string) => isWork(d, day)
     ? run(() => supabase.from('work_days').delete().eq('coach_id', d.coach.id).eq('day', day), `${WDL[D(day).getDay()]} ${short(day)} removed${slotsOn(d, day).length ? '. Its slots are still there' : ''}`)
@@ -275,13 +276,15 @@ function MoveBanner({ m }: { m: Move }) {
 }
 
 function ReleaseBanner({ r, onPost }: { r: Release; onPost: () => void }) {
-  const { d } = useApp();
+  const { d, run } = useApp();
   const ss = d.slots.filter((s) => s.release_id === r.id), open = ss.filter((s) => s.status === 'open').length;
+  const dismiss = () => run(() => supabase.from('releases').update({ posted: true }).eq('id', r.id), 'Dismissed');
   const live = Date.now() < new Date(r.priority_until).getTime();
   return (
     <div className="banner"><span className="pulse" aria-hidden="true" />
       <div className="b-body"><b>{live ? `Players first until ${fmtDT(r.priority_until)}` : 'Players-first window is over'}</b>
         <div className="muted" style={{ fontSize: 13.5 }}>{ss.length} released slot{ss.length === 1 ? '' : 's'} · {ss.length - open} confirmed in the app · {open} still offered. {open === 0 ? 'All taken in the app, nothing to post.' : live ? "After that, post what's left to your WhatsApp group." : "Post what's left to your WhatsApp group."}</div></div>
+      <button className="btn" onClick={dismiss}>Dismiss</button>
       {open > 0 && <button className={'btn' + (live ? '' : ' primary')} onClick={onPost}>{live ? 'Post to WhatsApp early' : 'Post to WhatsApp'}</button>}
     </div>
   );
