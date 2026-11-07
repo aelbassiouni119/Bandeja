@@ -7,46 +7,43 @@ import { errMsg } from '../lib/util';
 import { Appearance, PhotoPick, Pick, Stepper } from '../ui/kit';
 import { AccountPanel } from '../ui/Account';
 
-// Settings is a short menu; each entry opens its own page so nothing is crowded.
+// Settings is a short menu; each entry opens its own page.
 export function CoachSettings() {
   return (
     <Routes>
       <Route index element={<SettingsMenu />} />
-      <Route path="profile" element={<Section title="Profile" sub="Your name, photo, account and where you coach."><ProfilePanel /><AccountPanel /><WherePanel /><Appearance /></Section>} />
-      <Route path="bookings" element={<Section title="Bookings" sub="How players get and request your sessions."><BookingsPanel /></Section>} />
-      <Route path="reviews" element={<Section title="Reviews" sub="The options you tap when reviewing a session."><OptionsEditor /></Section>} />
-      <Route path="test" element={<Section title="Level test" sub="The skills you score and how a test runs."><TestEditor /></Section>} />
+      <Route path="profile" element={<Section title="Profile"><ProfilePanel /><AccountPanel /><WherePanel /></Section>} />
+      <Route path="bookings" element={<Section title="Bookings"><BookingsPanel /></Section>} />
+      <Route path="reviews" element={<Section title="Reviews"><OptionsEditor /></Section>} />
+      <Route path="test" element={<Section title="Level test"><TestEditor /></Section>} />
+      <Route path="appearance" element={<Section title="Appearance"><Appearance /></Section>} />
     </Routes>
   );
 }
 
 function SettingsMenu() {
-  const { d } = useApp();
-  const items: [string, string, string][] = [
-    ['profile', 'Profile', `${d.coach.name} · account, places, appearance`],
-    ['bookings', 'Bookings', 'players first, limits, off days, WhatsApp message'],
-    ['reviews', 'Reviews', `${d.options.length} option${d.options.length === 1 ? '' : 's'}`],
-    ['test', 'Level test', `${d.skills.length} skill${d.skills.length === 1 ? '' : 's'}`],
+  const groups: [string, string][][] = [
+    [['profile', 'Profile']],
+    [['bookings', 'Bookings'], ['reviews', 'Reviews'], ['test', 'Level test']],
+    [['appearance', 'Appearance']],
   ];
   return (
     <div className="set">
       <div><h2 className="h2">Settings</h2></div>
-      <div className="panel">
-        {items.map(([to, label, sub]) => (
-          <Link key={to} to={to} className="optrow" style={{ textDecoration: 'none', color: 'inherit' }}>
-            <div className="grow"><b>{label}</b><div className="muted" style={{ fontSize: 13 }}>{sub}</div></div><span className="muted" aria-hidden="true">›</span>
-          </Link>
-        ))}
-      </div>
+      {groups.map((g, i) => (
+        <div className="menu" key={i}>
+          {g.map(([to, label]) => <Link key={to} to={to} className="menu-row"><span>{label}</span><span className="chev" aria-hidden="true">›</span></Link>)}
+        </div>
+      ))}
     </div>
   );
 }
 
-function Section({ title, sub, children }: { title: string; sub: string; children: React.ReactNode }) {
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="set">
       <Link className="back" to="/settings">← Settings</Link>
-      <div><h2 className="h2">{title}</h2><p className="muted sub">{sub}</p></div>
+      <div><h2 className="h2">{title}</h2></div>
       {children}
     </div>
   );
@@ -105,8 +102,7 @@ function WherePanel() {
         <div className="optrow" key={p.id}><div className="grow"><b>{p.name}</b>
           <div className="muted" style={{ fontSize: 13 }}>{d.places.filter((x) => x.provider_id === p.id).map((x) => x.name).join(' · ') || 'No places yet'}</div></div></div>
       ))}
-      {!providers.length && <p className="empty">No provider yet. The desk of a padel provider adds you with your email.</p>}
-      <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>A provider's desk adds and removes coaches. Ask them if something is missing.</p>
+      {!providers.length && <p className="empty">No provider yet.</p>}
     </div>
   );
 }

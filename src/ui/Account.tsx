@@ -21,7 +21,7 @@ export function AccountPanel() {
   }
   return (
     <div className="panel"><h3>Login</h3><div className="tp">
-      <div className="field"><span className="lbl">Email <span className="help">You sign in with this. To change it, ask your coach (players) or update it in Supabase (coach).</span></span>
+      <div className="field"><span className="lbl">Email</span>
         <input type="email" value={email} disabled aria-label="Login email" /></div>
       {open ? <>
         <div className="acct">
