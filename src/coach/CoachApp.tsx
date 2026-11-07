@@ -93,7 +93,7 @@ export function CoachApp() {
           <Route path="/calendar" element={<CoachCalendar />} />
           <Route path="/asks" element={<AsksPage />} />
           <Route path="/tournaments" element={<TournamentsPage />} />
-          <Route path="/settings" element={<CoachSettings />} />
+          <Route path="/settings/*" element={<CoachSettings />} />
           <Route path="*" element={<Navigate to="/players" replace />} />
         </Routes>
       </Shell>

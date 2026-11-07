@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link, Route, Routes } from 'react-router-dom';
 import { supabase, uploadPhoto } from '../lib/supabase';
 import { useApp } from '../lib/store';
 import type { Coach, OptKind, Skill } from '../lib/types';
@@ -6,40 +7,89 @@ import { errMsg } from '../lib/util';
 import { Appearance, PhotoPick, Pick, Stepper } from '../ui/kit';
 import { AccountPanel } from '../ui/Account';
 
+// Settings is a short menu; each entry opens its own page so nothing is crowded.
 export function CoachSettings() {
-  const { d, run, toast } = useApp();
+  return (
+    <Routes>
+      <Route index element={<SettingsMenu />} />
+      <Route path="profile" element={<Section title="Profile" sub="Your name, photo, account and where you coach."><ProfilePanel /><AccountPanel /><WherePanel /><Appearance /></Section>} />
+      <Route path="bookings" element={<Section title="Bookings" sub="How players get and request your sessions."><BookingsPanel /></Section>} />
+      <Route path="reviews" element={<Section title="Reviews" sub="The options you tap when reviewing a session."><OptionsEditor /></Section>} />
+      <Route path="test" element={<Section title="Level test" sub="The skills you score and how a test runs."><TestEditor /></Section>} />
+    </Routes>
+  );
+}
+
+function SettingsMenu() {
+  const { d } = useApp();
+  const items: [string, string, string][] = [
+    ['profile', 'Profile', `${d.coach.name} · account, places, appearance`],
+    ['bookings', 'Bookings', 'players first, limits, off days, WhatsApp message'],
+    ['reviews', 'Reviews', `${d.options.length} option${d.options.length === 1 ? '' : 's'}`],
+    ['test', 'Level test', `${d.skills.length} skill${d.skills.length === 1 ? '' : 's'}`],
+  ];
+  return (
+    <div className="set">
+      <div><h2 className="h2">Settings</h2></div>
+      <div className="panel">
+        {items.map(([to, label, sub]) => (
+          <Link key={to} to={to} className="optrow" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <div className="grow"><b>{label}</b><div className="muted" style={{ fontSize: 13 }}>{sub}</div></div><span className="muted" aria-hidden="true">›</span>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Section({ title, sub, children }: { title: string; sub: string; children: React.ReactNode }) {
+  return (
+    <div className="set">
+      <Link className="back" to="/settings">← Settings</Link>
+      <div><h2 className="h2">{title}</h2><p className="muted sub">{sub}</p></div>
+      {children}
+    </div>
+  );
+}
+
+function useCoachSet() {
+  const { d, run } = useApp();
   const c = d.coach;
   const set = (patch: Partial<Coach>, msg = 'Saved') => run(() => supabase.from('coaches').update(patch).eq('id', c.id), msg);
+  return { c, set };
+}
+
+function ProfilePanel() {
+  const { toast } = useApp();
+  const { c, set } = useCoachSet();
   const onPhoto = async (f: File) => {
     try { const path = await uploadPhoto(f, c.id, 'coach'); await set({ photo_path: path }, 'Photo updated'); } catch (e) { toast(errMsg(e)); }
   };
   return (
-    <div className="set">
-      <div><h2 className="h2">Settings</h2><p className="muted sub">How bookings work, your review options, your level test and how the app looks.</p></div>
-      <div className="panel"><h3>Profile</h3><div className="tp">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}><PhotoPick name={c.name} path={c.photo_path} size="lg" label="Your photo" onFile={onPhoto} />
-          <div className="field" style={{ flex: 1 }}><label htmlFor="c-name">Name <span className="help">Players see this</span></label>
-            <input type="text" id="c-name" defaultValue={c.name} onBlur={(e) => { const v = e.target.value.trim(); if (v.length >= 2 && v !== c.name) set({ name: v }); }} /></div></div>
-      </div></div>
-      <div className="panel"><h3>Bookings</h3>
-        <div className="srow-set"><div><b>Players first</b><div className="muted" style={{ fontSize: 13 }}>How long app players get new slots before you post them to WhatsApp</div></div>
-          <Pick options={[['12', '12 h'], ['24', '24 h'], ['48', '48 h']]} value={String(c.priority_hours)} onChange={(v) => set({ priority_hours: Number(v) })} /></div>
-        <div className="srow-set"><div><b>Off-day minimum</b><div className="muted" style={{ fontSize: 13 }}>Sessions that must be requested on a day you haven't added before you can accept them. A group request counts as one.</div></div>
-          <Stepper label="" value={c.off_day_min} min={1} max={20} onChange={(v) => set({ off_day_min: v })} /></div>
-        <div className="srow-set"><div><b>Sessions per player per day</b><div className="muted" style={{ fontSize: 13 }}>Bookings, accepted invites and open requests all count. Your regular group sessions don't.</div></div>
-          <Stepper value={c.max_day} display={c.max_day ? String(c.max_day) : 'No limit'} min={0} max={20} onChange={(v) => set({ max_day: v })} /></div>
-        <div className="srow-set"><div><b>Sessions per player per week</b><div className="muted" style={{ fontSize: 13 }}>Monday to Sunday, counted the same way</div></div>
-          <Stepper value={c.max_week} display={c.max_week ? String(c.max_week) : 'No limit'} min={0} max={50} onChange={(v) => set({ max_week: v })} /></div>
-        <div className="srow-set"><div><b>Off-day deadline</b><div className="muted" style={{ fontSize: 13 }}>Requests lapse if the minimum isn't reached this long before the day</div></div>
-          <Pick options={[['1', '1 day'], ['2', '2 days'], ['3', '3 days']]} value={String(c.cutoff_days)} onChange={(v) => set({ cutoff_days: Number(v) })} /></div>
-        <div className="field" style={{ paddingTop: 12, borderTop: '1px solid var(--line)' }}><label htmlFor="wa-tpl">WhatsApp message <span className="help">{'{slots}'} becomes the list of open slots</span></label>
-          <textarea id="wa-tpl" rows={4} defaultValue={c.wa_template} onBlur={(e) => { if (e.target.value !== c.wa_template) set({ wa_template: e.target.value }, 'Message saved'); }} /></div>
-      </div>
-      <OptionsEditor />
-      <TestEditor />
-      <AccountPanel />
-      <WherePanel />
-      <Appearance />
+    <div className="panel"><h3>You</h3><div className="tp">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}><PhotoPick name={c.name} path={c.photo_path} size="lg" label="Your photo" onFile={onPhoto} />
+        <div className="field" style={{ flex: 1 }}><label htmlFor="c-name">Name <span className="help">Players see this</span></label>
+          <input type="text" id="c-name" defaultValue={c.name} onBlur={(e) => { const v = e.target.value.trim(); if (v.length >= 2 && v !== c.name) set({ name: v }); }} /></div></div>
+    </div></div>
+  );
+}
+
+function BookingsPanel() {
+  const { c, set } = useCoachSet();
+  return (
+    <div className="panel">
+      <div className="srow-set"><div><b>Players first</b><div className="muted" style={{ fontSize: 13 }}>How long app players get new slots before you post them to WhatsApp</div></div>
+        <Pick options={[['12', '12 h'], ['24', '24 h'], ['48', '48 h']]} value={String(c.priority_hours)} onChange={(v) => set({ priority_hours: Number(v) })} /></div>
+      <div className="srow-set"><div><b>Off-day minimum</b><div className="muted" style={{ fontSize: 13 }}>Sessions that must be requested on a day you haven't added before you can accept them. A group request counts as one.</div></div>
+        <Stepper label="" value={c.off_day_min} min={1} max={20} onChange={(v) => set({ off_day_min: v })} /></div>
+      <div className="srow-set"><div><b>Sessions per player per day</b><div className="muted" style={{ fontSize: 13 }}>Bookings, accepted invites and open requests all count. Your regular group sessions don't.</div></div>
+        <Stepper value={c.max_day} display={c.max_day ? String(c.max_day) : 'No limit'} min={0} max={20} onChange={(v) => set({ max_day: v })} /></div>
+      <div className="srow-set"><div><b>Sessions per player per week</b><div className="muted" style={{ fontSize: 13 }}>Monday to Sunday, counted the same way</div></div>
+        <Stepper value={c.max_week} display={c.max_week ? String(c.max_week) : 'No limit'} min={0} max={50} onChange={(v) => set({ max_week: v })} /></div>
+      <div className="srow-set"><div><b>Off-day deadline</b><div className="muted" style={{ fontSize: 13 }}>Requests lapse if the minimum isn't reached this long before the day</div></div>
+        <Pick options={[['1', '1 day'], ['2', '2 days'], ['3', '3 days']]} value={String(c.cutoff_days)} onChange={(v) => set({ cutoff_days: Number(v) })} /></div>
+      <div className="field" style={{ paddingTop: 12, borderTop: '1px solid var(--line)' }}><label htmlFor="wa-tpl">WhatsApp message <span className="help">{'{slots}'} becomes the list of open slots</span></label>
+        <textarea id="wa-tpl" rows={4} defaultValue={c.wa_template} onBlur={(e) => { if (e.target.value !== c.wa_template) set({ wa_template: e.target.value }, 'Message saved'); }} /></div>
     </div>
   );
 }
