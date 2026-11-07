@@ -4,7 +4,7 @@ import { supabase, uploadPhoto } from '../lib/supabase';
 import { TournamentsPage } from '../shared/Tournaments';
 import { useApp } from '../lib/store';
 import type { Data, Player } from '../lib/types';
-import { errMsg, first, fmt, hm, lv, rel, short } from '../lib/util';
+import { addDays, errMsg, first, fmt, hm, lv, rel, short } from '../lib/util';
 import { assessOf, courtName, groupName, historyOf, nameOf, photoOf, reviewsOf, snapshot, unreadCount, upcomingFor } from '../lib/derive';
 import { Appearance, Avatar, Breakdown, LevelChart, PhotoPick, SessCard, SkillBars, Switch, tipsOf } from '../ui/kit';
 import { Shell } from '../ui/Shell';
@@ -45,7 +45,8 @@ export const usePhoto = () => {
 // In-app updates: confirmations, filled slots, invites. Written by the booking functions in the database.
 function NotificationsPanel() {
   const { d, today, reload } = useApp();
-  const list = d.notifications.slice(0, 12);
+  // updates are news, not history: shown for two days, then they go
+  const list = d.notifications.filter((n) => n.created_at.slice(0, 10) >= addDays(today, -2)).slice(0, 12);
   // opening Home counts as seeing the updates: mark them read, but keep them highlighted during this visit
   const [seen] = useState(() => new Set(d.notifications.filter((n) => !n.read_at).map((n) => n.id)));
   useEffect(() => {

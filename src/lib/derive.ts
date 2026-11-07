@@ -129,9 +129,9 @@ export function limitHit(d: Data, pid: string, day: string) {
 export const weekUsed = (d: Data, pid: string, day: string) => { const [mon, sun] = weekOf(day); return countFor(d, pid, mon, sun); };
 
 // Past booked sessions from the last week that still have players without a review.
-export function pendingReviews(d: Data, nowKey: string, today: string) {
-  const from = addDays(today, -7);
-  return d.slots.filter((s) => s.status === 'booked' && s.day >= from && slotKey(s) < nowKey).map((s) => {
+// Sessions waiting for a review stay until reviewed or dismissed; they do not expire.
+export function pendingReviews(d: Data, nowKey: string, _today: string) {
+  return d.slots.filter((s) => s.status === 'booked' && slotKey(s) < nowKey).map((s) => {
     const people = s.kind === 'group' && s.group_id ? membersOf(d, s.group_id)
       : [s.booked_by!, ...slotParty(d, s.id).filter((p) => p.status === 'joined').map((p) => p.player_id)].filter(Boolean);
     const todo = people.filter((pid) => !d.reviews.some((r) => r.slot_id === s.id && r.player_id === pid));
