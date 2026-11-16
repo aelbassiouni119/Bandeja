@@ -1,11 +1,10 @@
-**Standing:** PRs #15–#17 merged and live (0024 place removal + request length, 0025 desk customers, updates expiring, release banner, coach settings menu). PR #18 (player settings menu) open.
+**Standing:** Everything through PR #18 is merged and live: 0024 place removal + request length, 0025 desk customers → coach, updates expiring, release banner fix, coach and player Settings menus. No branch in progress.
 **Done recently:**
-- 2026-11-07: player Settings split into Profile / Notifications · Privacy / Appearance pages, same style as the coach's
-- 2026-11-07: updates expire after two days; review banners stay until handled; release banner only while slots are open and ahead, with Dismiss
-- 2026-11-05: desk adds customers and hands each to one coach (0025, landed on main without a PR)
+- 2026-11-07: player and coach Settings split into grouped menu pages (Apple style, no explanations)
+- 2026-11-07: updates expire after two days; review banners stay until handled; release banner has Dismiss
+- 2026-11-07: stale remote branches cleaned; left: welcome-slides (PR #1, open), providers and test-quality (safe to delete)
 **Next:**
-- merge PR #18
-- push 0024 and 0025 to Supabase if not yet done (`supabase db push --linked`)
-- delete the merged remote branches (command given in chat)
+- confirm 0024 and 0025 were pushed to Supabase (`supabase db push --linked`)
+- decide on PR #1 welcome slides (levels slide question)
 - untested: photo upload, pending-review banner, invite decline, password reset, real phone
 **Blocked / needs the user:** nothing
