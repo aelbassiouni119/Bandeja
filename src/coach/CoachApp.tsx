@@ -23,14 +23,14 @@ export const useCoachUI = () => useContext(UICtx);
 const DISMISS_KEY = 'bandeja-dismissed-reviews';
 const readDismissed = (): string[] => { try { return JSON.parse(localStorage.getItem(DISMISS_KEY) || '[]'); } catch { return []; } };
 
-// "Session finished, players waiting for a review" — the after-training alert.
+// "Session finished, players waiting for a review" is the after-training alert.
 export function PendingBanner() {
   const { d, nowKey, today } = useApp();
   const ui = useCoachUI();
   return <><DraftBanners /><ReviewBanners d={d} nowKey={nowKey} today={today} ui={ui} /></>;
 }
 
-// "Level test for Lena not finished" — continue where you left off, or drop it.
+// "Level test for Lena not finished" lets the coach continue where they left off, or drop it.
 function DraftBanners() {
   const { d, today, run } = useApp();
   const ui = useCoachUI();
