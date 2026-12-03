@@ -1,12 +1,12 @@
-**Standing:** Everything through PR #18 is merged and live: 0024 place removal + request length, 0025 desk customers → coach, updates expiring, release banner fix, coach and player Settings menus. Uncommitted on main: README, CLAUDE.md and CoachApp comments reworded (unslop).
+**Standing:** Everything through PR #18 is merged and live. PR #19 (docs and comments reworded in plain sentences) is open on branch unslop-wording.
 **Done recently:**
-- 2026-11-16: README build section split into short sentences and sub-bullets; em dashes and arrows removed from README, CLAUDE.md, CoachApp comments
-- 2026-11-07: player and coach Settings split into grouped menu pages (Apple style, no explanations)
-- 2026-11-07: updates expire after two days; review banners stay until handled; release banner has Dismiss
-- 2026-11-07: stale remote branches cleaned; left: welcome-slides (PR #1, open), providers and test-quality (safe to delete)
+- 2026-12-03: wording changes committed and PR #19 opened; providers and test-quality remote branches confirmed already deleted
+- 2026-11-16: README, CLAUDE.md, CoachApp comments reworded (no em dashes or arrows)
+- 2026-11-07: player and coach Settings split into grouped menu pages
 **Next:**
-- branch and commit the wording changes
-- confirm 0024 and 0025 were pushed to Supabase (`supabase db push --linked`)
+- merge PR #19
+- confirm 0024 and 0025 are in production: `supabase migration list --linked` timed out twice on 2026-12-03 (login role connection timeout; check the project isn't paused)
 - decide on PR #1 welcome slides (levels slide question)
-- untested: photo upload, pending-review banner, invite decline, password reset, real phone
-**Blocked / needs the user:** nothing
+**Blocked / needs the user:**
+- real-phone tests: photo upload, pending-review banner, invite decline, password reset
+- PR #1 decision; why Supabase timed out
