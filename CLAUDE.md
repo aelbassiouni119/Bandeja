@@ -1,10 +1,10 @@
-# Bandeja — notes for Claude Code
+# Bandeja: notes for Claude Code
 
 Padel coaching web app: React + Vite + TypeScript, Supabase (Postgres, Auth, Storage), deployed on Vercel as an installable web app. Read README.md for setup and structure.
 
 ## Database rules (the project has "Automatically expose new tables" OFF and automatic RLS ON)
-- New table → enable RLS, write policies, and `grant select, insert, update, delete on public.<table> to authenticated;`. Without the grant the app gets "permission denied"; without policies it silently gets no rows.
-- New function the app calls → `grant execute ... to authenticated;` Never grant anything to `anon`.
+- For a new table, enable RLS, write policies, and `grant select, insert, update, delete on public.<table> to authenticated;`. Without the grant the app gets "permission denied"; without policies it silently gets no rows.
+- For a new function the app calls, add `grant execute ... to authenticated;` Never grant anything to `anon`.
 - Rules players must not bypass (limits, party size, who can see whom) live in SECURITY DEFINER functions with explicit caller checks.
 - Put schema changes in new numbered files in `supabase/migrations/` and test them with `supabase/tests/` on a local Postgres before running them in Supabase.
 
